@@ -12,6 +12,7 @@ import type { Music } from "./music";
 import { presetPose } from "./presets";
 import { type Blend, type BodyType, fingerCurl, setFinger } from "./rig";
 import { RingView } from "./ringView";
+import { Motion } from "./motion";
 import { blendPoses, copyBlend, cueAt, groove, PoseCache, totalBeats } from "./sampler";
 import { Stage } from "./stage";
 import { type RingName, rings, twistOf } from "./turn";
@@ -104,7 +105,7 @@ const ORDER = ["body", "hips", "leg", "waist", "chest", "neck", "head", "shoulde
 const rank = (j: JointId | null) => ORDER.findIndex((n) => (j ?? "").endsWith(n));
 const wrapDeg = (d: number) => MathUtils.euclideanModulo(d + 180, 360) - 180;
 
-interface Member { dancer: Dancer; key: string; cache: PoseCache }
+interface Member { dancer: Dancer; key: string; cache: PoseCache; motion: Motion }
 
 /** Owns the canvas: both dancers, the joint handles, the cameras and the show. */
 export class Studio {
@@ -418,7 +419,8 @@ export class Studio {
   private member(type: BodyType, look: Look): Member {
     const dancer = new Dancer(type, look);
     this.scene.add(dancer.group);
-    return { dancer, key: lookKey(type, look), cache: new PoseCache(dancer.rig) };
+    const cache = new PoseCache(dancer.rig);
+    return { dancer, key: lookKey(type, look), cache, motion: new Motion(cache) };
   }
 
   private setupPair(): void {
@@ -464,6 +466,7 @@ export class Studio {
     g.position.set(x, 0, z);
     g.updateMatrixWorld(true);
     m.cache = new PoseCache(m.dancer.rig);
+    m.motion = new Motion(m.cache);
     m.dancer.settle();
     if (m === this.crew[0]) this.to = this.from = null;
   }
@@ -608,14 +611,11 @@ export class Studio {
       this.lastCue = sent;
       this.on.cue(tag, count);
     }
-    const a = d.moves[cue.from], b = d.moves[cue.to];
-    if (!a || !b) return beat;
-    const face = (cue.t >= 0.5 ? b : a).pose.face;
+    if (!d.moves.length) return beat;
+    const alive = this.music.isPlaying ? 1 : 0;
     this.crew.forEach((m) => {
-      const from = m.cache.get(a.pose), to = m.cache.get(b.pose);
-      const f = blendPoses(from, to, cue.t, copyBlend(to));
-      groove(f, beat, this.music.isPlaying ? 1 : 0);
-      m.dancer.show(f, face, dt);
+      const f = m.motion.at(d.moves, Math.max(0, beat), this.loop && !counting, d.bpm, alive);
+      m.dancer.show(f.body, f.face, dt);
     });
     return beat;
   }
@@ -670,15 +670,16 @@ export class Studio {
       const narrow = this.camera.aspect < 0.9;
       dist = this.fit(narrow ? wide * 0.94 : wide, 2.45);
       const lead = this.crew[0]?.dancer.rig.root.position;
-      goal.set((lead?.x ?? 0) * 0.75, 0.98, (lead?.z ?? 0) * 0.5);
+      // Steps are half the dance, so the picture travels with the dancer and keeps the feet in it.
+      goal.set((lead?.x ?? 0) * 0.82, 0.96, (lead?.z ?? 0) * 0.88);
       if (this.autoCam && !this.touched) {
         // A new shot every eight beats, always moving a little.
         const shot = Math.floor(Math.max(0, beat) / 8) % 5;
         const k = (Math.max(0, beat) % 8) / 8;
         if (shot === 0) { yaw = -6 + 12 * k; pitch = 5; dist *= 1.05 - 0.08 * k; }
-        else if (shot === 1) { yaw = 34 - 20 * k; pitch = 3; dist *= 0.9; }
-        else if (shot === 2) { yaw = 0; pitch = 2; dist *= crew === 1 ? 0.8 - 0.1 * k : 0.84 - 0.08 * k; goal.y = crew === 1 ? 1.06 : 1; }
-        else if (shot === 3) { yaw = -34 + 24 * k; pitch = 4; dist *= 0.92; }
+        else if (shot === 1) { yaw = 34 - 20 * k; pitch = 3; dist *= 0.95; }
+        else if (shot === 2) { yaw = 0; pitch = 2; dist *= 0.92 - 0.07 * k; }
+        else if (shot === 3) { yaw = -34 + 24 * k; pitch = 4; dist *= 0.96; }
         else { yaw = 10 - 20 * k; pitch = 16 - 9 * k; dist *= 1.08; }
       } else dist *= this.zoom;
     }
