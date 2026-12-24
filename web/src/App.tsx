@@ -1,5 +1,7 @@
 import { GameShell, GameThemeToggle, GameTopbar } from "@freegamestore/games";
+import { useState } from "react";
 import { Game } from "./components/Game";
+import { canDraw3D } from "./lib/webgl";
 
 const RULES = (
   <div className="flex flex-col gap-3 text-ink">
@@ -17,11 +19,18 @@ const RULES = (
 );
 
 export default function App() {
+  const [can3D] = useState(canDraw3D);
   return (
     <GameShell
       topbar={<GameTopbar title="K-pop Dance Maker" rules={RULES} about={<p>Choreograph your own dance and watch it on stage. The dancers and the music are original, made for this game.</p>} actions={<GameThemeToggle />} />}
     >
-      <Game />
+      {can3D ? (
+        <Game />
+      ) : (
+        <div className="flex h-full items-center justify-center p-6 text-center text-ink">
+          <p>This game draws its dancers in 3D, and this browser has 3D turned off. Try another browser, or turn on hardware acceleration in its settings.</p>
+        </div>
+      )}
     </GameShell>
   );
 }
