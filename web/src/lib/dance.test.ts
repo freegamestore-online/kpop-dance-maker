@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { exampleDance, presets } from "../engine/presets";
+import { DANCES, readSteps, routineDance, SEQUENCES } from "../engine/library";
+import { GROUPS } from "../engine/moves";
+import { TRACKS } from "../engine/music";
+import { presets } from "../engine/presets";
 import { cueAt, totalBeats } from "../engine/sampler";
-import { decodeDance, encodeDance, makeMove, newDance } from "./dance";
+import { decodeDance, encodeDance, load, makeMove, MAX_MOVES, newDance, TRACK_COUNT } from "./dance";
+import oldSave from "../test/first-version.json";
 import { copySide, limits, mirrorPose, POSE_KEYS, REST, samePose } from "./pose";
 
 describe("poses", () => {
@@ -26,7 +30,7 @@ describe("poses", () => {
 describe("dances", () => {
   it("survives a share link", () => {
     for (const t of ["f", "m"] as const) {
-      const d = { ...exampleDance(t), name: "Néon ~ night. 춤" };
+      const d = { ...routineDance(DANCES[0]!, t), name: "Néon ~ night. 춤" };
       const back = decodeDance(encodeDance(d));
       expect(back?.name).toBe(d.name);
       expect(back?.dancer).toBe(t);
@@ -45,4 +49,53 @@ describe("dances", () => {
     expect(cueAt(moves, 7, true).current).toBe(0);
   });
   it("starts with one standing move", () => expect(samePose(newDance("m", "x").moves[0]!.pose, REST)).toBe(true));
+});
+
+describe("library", () => {
+  const all = [...SEQUENCES, ...DANCES];
+  it("only names moves that exist, and fits in a dance", () => {
+    const names = new Set(presets("f").map((p) => p.name));
+    expect(names.size).toBe(presets("f").length);
+    for (const r of all) {
+      for (const s of r.steps.split(" / ")) expect(names, `${r.name}: ${s}`).toContain(s.replace(/^</, "").replace(/ [\d.]+[spb](@-?\d+)?$/, ""));
+      const moves = readSteps("m", r.steps);
+      expect(moves.length, r.name).toBeLessThanOrEqual(MAX_MOVES);
+      const beats = totalBeats(moves), bar = (TRACKS[r.track]!.bar ?? 16) / 4;
+      expect(beats % bar, `${r.name} has ${beats} beats`).toBe(0);
+    }
+    expect(new Set(all.map((r) => r.name)).size).toBe(all.length);
+    for (const g of GROUPS) expect(presets("f").some((p) => p.group === g), g).toBe(true);
+  });
+  it("comes back from a share link with its own track", () => {
+    for (const r of DANCES) {
+      const d = routineDance(r, "f"), back = decodeDance(encodeDance(d));
+      expect(back?.track).toBe(r.track);
+      expect(back?.bpm).toBe(r.bpm);
+      expect(back?.moves.map((m) => m.pose)).toEqual(d.moves.map((m) => m.pose));
+    }
+  });
+  it("has tracks written to the right length", () => {
+    expect(TRACKS.length).toBe(TRACK_COUNT);
+    for (const t of TRACKS) {
+      const n = t.bar ?? 16;
+      for (const row of [t.kick, t.snare, t.clap, t.hat, t.open, t.bass, t.chordHits]) if (row) expect(row.length, t.name).toBe(n);
+      if (t.lead) expect(t.lead.length, t.name).toBe(n * 4);
+      if (t.chords.length) expect(t.chords.length).toBe(4);
+    }
+  });
+});
+
+describe("dances made with the first version", () => {
+  it("still open from this device", () => {
+    localStorage.setItem("kpop-dance-maker:v1", JSON.stringify(oldSave.save));
+    const s = load();
+    expect(s.dances).toEqual(oldSave.save.dances);
+    expect(s.current).toBe(oldSave.save.current);
+    localStorage.clear();
+  });
+  it("still open from a link", () => {
+    const d = decodeDance(oldSave.link);
+    expect(d?.name).toBe("My first dance");
+    expect(d?.moves.map((m) => [m.pose, m.beats, m.style])).toEqual(oldSave.save.dances[0]!.moves.map((m) => [m.pose, m.beats, m.style]));
+  });
 });
