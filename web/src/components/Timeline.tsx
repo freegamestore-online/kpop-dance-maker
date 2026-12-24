@@ -125,10 +125,10 @@ export function Timeline({ studio, dance, active, playing, onSelect, onAdd, onLi
             <Icon name="plus" big />
             Add
           </button>
-          <button type="button" onClick={onLibrary} disabled={dance.moves.length >= MAX_MOVES} aria-label="Add a ready-made move"
-            className="flex w-13 shrink-0 cursor-pointer flex-col items-center justify-center rounded-xl bg-soft text-[0.6875rem] font-bold text-ink transition-transform active:scale-95 disabled:opacity-40 roomy:hidden">
-            <Icon name="star" big />
-            Moves
+          <button type="button" onClick={onLibrary} aria-label="Library of moves, sequences and dances"
+            className="flex w-13 shrink-0 cursor-pointer flex-col items-center justify-center rounded-xl bg-soft text-[0.6875rem] font-bold text-accent-ink ring-2 ring-inset ring-accent transition-transform active:scale-95 roomy:hidden">
+            <Icon name="library" big />
+            Library
           </button>
         </>
       )}

@@ -1,13 +1,15 @@
 import { GameButton, GameModal, useSound } from "@freegamestore/games";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Music } from "../engine/music";
-import { exampleDance } from "../engine/presets";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { beatsPerBar, Music } from "../engine/music";
+import { readSteps, type Routine, routineDance } from "../engine/library";
 import { type Mode, Studio, type View } from "../engine/studio";
 import { type Dance, decodeDance, encodeDance, load, makeMove, MAX_MOVES, type Move, newDance, save } from "../lib/dance";
 import type { JointId } from "../lib/joints";
+import { DEFAULT_LOOK } from "../lib/looks";
 import { copySide, mirrorPose, type Pose, REST, samePose } from "../lib/pose";
-import { Library } from "./Library";
+import { Library, type Shelf } from "./Library";
 import { LookPanel, MovePanel, MusicPanel, PosePanel } from "./Panels";
+import { PreviewBar } from "./PreviewBar";
 import { DancesSheet, LinkSheet, VideoSheet } from "./Sheets";
 import { ShowBar } from "./ShowBar";
 import { Timeline } from "./Timeline";
@@ -19,6 +21,21 @@ const VIEWS: View[] = ["front", "side", "back"];
 const VIEW_TEXT: Record<View, string> = { front: "Front", side: "Side", back: "Back" };
 
 interface Doc { dance: Dance; at: number }
+
+/** Something from the library on stage. It is kept apart from their own dance, so nothing is saved until they copy it. */
+interface Preview { routine: Routine; whole: boolean; dance: Dance; sheet: boolean }
+
+/** Screens with room for the library beside the stage. The same size as the "roomy" style. */
+const ROOMY = "(min-width: 900px) and (min-height: 640px)";
+const isRoomy = () => window.matchMedia?.(ROOMY).matches ?? false;
+const watchRoomy = (tell: () => void) => {
+  const m = window.matchMedia?.(ROOMY);
+  m?.addEventListener("change", tell);
+  return () => m?.removeEventListener("change", tell);
+};
+
+/** These flow into place. The other ready-made moves hit. */
+const FLOWING = new Set(["Spin", "Arm wave", "Graceful turn", "Waltz sway", "Body roll", "Swim", "Bow to partner", "Ballroom hold", "Moonwalk"]);
 
 /** A finished turn counts as facing that way, so copying a spin does not spin again. */
 const settleTurn = (p: Pose): Pose => ({ ...p, turn: ((((p.turn + 180) % 360) + 360) % 360) - 180, jump: 0 });
@@ -55,6 +72,11 @@ export function Game() {
   const [recording, setRecording] = useState(false);
   const [video, setVideo] = useState<{ url: string; blob: Blob; ext: string } | null>(null);
   const [sheet, setSheet] = useState<"dances" | "library" | null>(null);
+  const roomy = useSyncExternalStore(watchRoomy, isRoomy, () => false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [shelf, setShelf] = useState<Shelf>("moves");
+  const [lastPlayed, setLastPlayed] = useState("");
+  const [added, setAdded] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(start.shared ? "A shared dance! Press Play to watch it" : start.bad ? "That dance link doesn't work" : null);
   const [history, setHistory] = useState({ back: 0, next: 0 });
@@ -161,11 +183,13 @@ export function Game() {
   }, []);
 
   useEffect(() => { music.current?.setMuted(muted); }, [muted, studio]);
-  useEffect(() => { if (studio && doc) studio.setDance(doc.dance); }, [studio, doc]);
+  useEffect(() => { studio?.cover(sheet === "library" || sheet === "dances"); }, [studio, sheet]);
+  const shown = preview?.dance ?? doc?.dance;
+  useEffect(() => { if (studio && shown) studio.setDance(shown); }, [studio, shown]);
   useEffect(() => { studio?.setMode(mode); }, [studio, mode]);
   useEffect(() => { studio?.setJoint(joint); }, [studio, joint]);
-  useEffect(() => { studio?.setLoop(loop); }, [studio, loop]);
-  useEffect(() => { studio?.setAutoCamera(auto); }, [studio, auto]);
+  useEffect(() => { studio?.setLoop(preview ? true : loop); }, [studio, loop, preview]);
+  useEffect(() => { studio?.setAutoCamera(preview ? true : auto); }, [studio, auto, preview]);
   const pose = doc?.dance.moves[doc.at]?.pose ?? REST;
   const shownAt = useRef(-1);
   useEffect(() => {
@@ -184,7 +208,8 @@ export function Game() {
     clearHash();
     const d = decodeDance(code);
     if (!d) { setToast("That dance link doesn't work"); return; }
-    if (mode === "play") edit();
+    if (preview) endPreview();
+    else if (mode === "play") edit();
     begin(d);
     setToast("A shared dance! Press Play to watch it");
   };
@@ -237,29 +262,37 @@ export function Game() {
 
   const select = (i: number) => {
     const cur = live.current.doc;
-    if (!cur) return;
     if (mode === "play") {
-      if (recording) return;
-      const beat = cur.dance.moves.slice(0, i).reduce((n, m) => n + m.beats, 0);
+      if (recording || !shown) return;
+      const beat = shown.moves.slice(0, i).reduce((n, m) => n + m.beats, 0);
       music.current?.wake();
       studio?.play(beat, 0);
       setPlaying(true);
       return;
     }
+    if (!cur) return;
     put({ ...cur, at: Math.max(0, Math.min(cur.dance.moves.length - 1, i)) });
   };
 
-  const insert = (move: Move) => {
+  /** Puts moves in after the open one, as a single step to undo. */
+  const insert = (...moves: Move[]) => {
     const cur = live.current.doc;
-    if (!cur) return;
-    if (cur.dance.moves.length >= MAX_MOVES) { setToast(`A dance can have ${MAX_MOVES} moves`); return; }
+    if (!cur) return false;
+    const free = MAX_MOVES - cur.dance.moves.length;
+    if (free < moves.length) {
+      const text = free > 0 ? `That needs ${moves.length} moves, and there's room for ${free}` : `A dance can have ${MAX_MOVES} moves`;
+      setToast(text);
+      setAdded(text);
+      return false;
+    }
     change((d) => {
-      const moves = [...d.dance.moves];
-      moves.splice(d.at + 1, 0, move);
-      return { at: d.at + 1, dance: { ...d.dance, moves } };
+      const list = [...d.dance.moves];
+      list.splice(d.at + 1, 0, ...moves);
+      return { at: d.at + moves.length, dance: { ...d.dance, moves: list } };
     });
     music.current?.wake();
     music.current?.blip();
+    return true;
   };
   const addCopy = () => {
     const m = live.current.doc?.dance.moves[live.current.doc.at];
@@ -267,10 +300,26 @@ export function Game() {
     insert(makeMove(settleTurn(m.pose), m.beats, m.style === "smooth" && live.current.doc?.at === 0 ? "snap" : m.style));
     setTab("pose");
   };
+  const count = () => { const n = live.current.doc?.dance.moves.length ?? 0; return `${n} ${n === 1 ? "move" : "moves"} in your dance`; };
   const addPreset = (p: Pose, name: string) => {
-    insert(makeMove({ ...p }, 1, name === "Spin" || name === "Arm wave" ? "smooth" : "snap"));
-    setToast(`${name} added`);
-    setSheet(null);
+    if (!insert(makeMove({ ...p }, 1, FLOWING.has(name) ? "smooth" : "snap"))) return;
+    setAdded(`${name} added. ${count()}`);
+    if (sheet !== "library") setToast(`${name} added`);
+  };
+  /** A sequence goes into the open dance. On a dance with nothing in it yet, it brings its own music too. */
+  const addSequence = (r: Routine) => {
+    const cur = live.current.doc;
+    const first = cur?.dance.moves[0];
+    if (!cur || (cur.dance.moves.length === 1 && first && samePose(first.pose, REST))) {
+      const d = cur?.dance ?? newDance(preview?.dance.dancer ?? "f", "My dance");
+      const moves = readSteps(d.dancer, r.steps);
+      const next = { at: moves.length - 1, dance: { ...d, moves, bpm: r.bpm, track: r.track } };
+      if (cur) change(() => next);
+      else put(next);
+    } else if (!insert(...readSteps(cur.dance.dancer, r.steps))) return false;
+    setAdded(`${r.name} added. ${count()}`);
+    setToast(`${r.name} added`);
+    return true;
   };
   const reorder = useCallback((from: number, to: number) => {
     change((d) => {
@@ -304,6 +353,49 @@ export function Game() {
     setCue({ index: -1, count: 1 });
     setPlaying(true);
     if (doc.dance.moves.length < 2) setToast("Add a few more moves to make it a dance");
+  };
+  const openLibrary = (s?: Shelf) => {
+    setAdded(null);
+    if (s) setShelf(s);
+    setSheet("library");
+  };
+  const showRoutine = (r: Routine, whole: boolean, dancer: "f" | "m", fromSheet: boolean) => {
+    if (!studio) return;
+    soundOn();
+    setListening(false);
+    const own = live.current.doc?.dance;
+    const dance = { ...routineDance(r, dancer, own?.dancer === dancer ? own.look : undefined), id: `preview-${r.name}` };
+    setPreview({ routine: r, whole, dance, sheet: fromSheet });
+    setLastPlayed(r.name);
+    setSheet(null);
+    setToast(null);
+    setMode("play");
+    studio.setMode("play");
+    studio.setLoop(true);
+    studio.setDance(dance);
+    studio.play(0, 0);
+    setCue({ index: 0, count: 0 });
+    resumable.current = true;
+    setPlaying(true);
+  };
+  const endPreview = () => {
+    studio?.stop();
+    setPlaying(false);
+    setPreview(null);
+    setMode(live.current.doc ? "edit" : "pick");
+  };
+  const takePreview = () => {
+    if (!preview) return;
+    const { routine, whole, dance } = preview;
+    if (whole) {
+      endPreview();
+      begin({ ...dance, id: newDance(dance.dancer, "").id, updated: Date.now() });
+      setToast("Your own copy. Change any move you like");
+      return;
+    }
+    const ok = addSequence(routine);
+    endPreview();
+    if (ok) setMode("edit");
   };
   const pauseShow = () => {
     if (live.current.mode === "play" && !taping.current) {
@@ -394,13 +486,13 @@ export function Game() {
     if (!m || !doc) return;
     if (listening) { m.stop(); setListening(false); return; }
     soundOn();
-    m.start(doc.dance.bpm, doc.dance.track, 16, 0);
+    m.start(doc.dance.bpm, doc.dance.track, 4 * beatsPerBar(doc.dance.track), 0);
     setListening(true);
   };
   useEffect(() => {
     if (!listening || !doc) return;
     if (mode !== "edit" || tab !== "music") { if (mode === "edit") music.current?.stop(); setListening(false); return; }
-    const t = setTimeout(() => music.current?.start(doc.dance.bpm, doc.dance.track, 16, 0), 180);
+    const t = setTimeout(() => music.current?.start(doc.dance.bpm, doc.dance.track, 4 * beatsPerBar(doc.dance.track), 0), 180);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc?.dance.bpm, doc?.dance.track, mode, tab]);
@@ -413,6 +505,7 @@ export function Game() {
     if (sheet || video || link || mode === "pick" || (t && /^(INPUT|TEXTAREA)$/.test(t.tagName) && (t as HTMLInputElement).type !== "range")) return;
     const range = t?.tagName === "INPUT";
     if (e.key === " " && t?.tagName !== "BUTTON") { e.preventDefault(); if (mode === "edit") watch(); else playPause(); }
+    else if (e.key === "Escape" && preview) { endPreview(); if (preview.sheet) setSheet("library"); }
     else if (e.key === "Escape" && mode === "play") edit();
     else if (mode !== "edit") return;
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) step(redo, undo); else step(undo, redo); }
@@ -438,7 +531,10 @@ export function Game() {
 
           {mode === "pick" && !broken && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-between p-3">
-              <h2 className="rounded-xl bg-panel px-4 py-2 text-lg font-extrabold text-ink shadow-sm">Choose your dancer</h2>
+              <div className="flex flex-col items-center gap-2">
+                <h2 className="rounded-xl bg-panel px-4 py-2 text-lg font-extrabold text-ink shadow-sm">Choose your dancer</h2>
+                <div className="pointer-events-auto"><GameButton size="sm" variant="secondary" onClick={() => openLibrary("dances")}>Watch famous dances</GameButton></div>
+              </div>
               <div className="flex w-full flex-col gap-2 max-wide:max-w-md">
                 <div className="grid w-full grid-cols-2 gap-3 wide:absolute wide:inset-x-3 wide:top-1/2 wide:mx-auto wide:flex wide:w-auto wide:max-w-5xl wide:-translate-y-1/2 wide:justify-between">
                   <div className="pointer-events-auto wide:w-28"><GameButton block onClick={() => begin(newDance("f", "My dance"))}>Female</GameButton></div>
@@ -465,7 +561,7 @@ export function Game() {
               </div>
               {doc.dance.moves.length === 1 && !toast && (
                 <p className="pointer-events-none absolute left-1/2 top-1.5 w-max max-w-[calc(100%-8.5rem)] -translate-x-1/2 rounded-lg bg-panel px-3 py-1 text-center text-xs font-bold text-ink shadow-sm">
-                  {samePose(pose, REST) ? "Drag a dot to pose" : "Now press Add"}
+                  {samePose(pose, REST) ? "Drag a dot to pose, or pick from the Library" : "Now press Add"}
                 </p>
               )}
             </>
@@ -483,12 +579,17 @@ export function Game() {
           )}
         </div>
 
-        {doc && mode !== "pick" && (
+        {shown && mode !== "pick" && (
           <div className={mode === "play" ? "short:hidden" : ""}>
-            <Timeline studio={studio} dance={doc.dance} active={mode === "play" ? cue.index : doc.at} playing={mode === "play"} onSelect={select} onAdd={addCopy} onLibrary={() => setSheet("library")} onReorder={reorder} />
+            <Timeline studio={studio} dance={shown} active={mode === "play" ? cue.index : doc?.at ?? 0} playing={mode === "play"} onSelect={select} onAdd={addCopy} onLibrary={() => openLibrary()} onReorder={reorder} />
           </div>
         )}
-        {mode === "play" && doc && (
+        {preview && (
+          <PreviewBar name={preview.routine.name} note={preview.routine.note} whole={preview.whole} playing={playing} dancer={preview.dance.dancer} onPlay={playPause} onTake={takePreview}
+            onBack={() => { endPreview(); if (preview.sheet) setSheet("library"); }}
+            onDancer={() => showRoutine(preview.routine, preview.whole, preview.dance.dancer === "f" ? "m" : "f", preview.sheet)} />
+        )}
+        {mode === "play" && doc && !preview && (
           <ShowBar playing={playing} loop={loop} auto={auto} crew={doc.dance.crew} recording={recording} onBack={edit} onPlay={playPause}
             onLoop={() => setLoop((v) => !v)} onCamera={() => setAuto((v) => !v)} onRecord={record}
             onCrew={() => change((d) => ({ ...d, dance: { ...d.dance, crew: d.dance.crew === 1 ? 3 : d.dance.crew === 3 ? 5 : 1 } }), "crew")} />
@@ -512,20 +613,24 @@ export function Game() {
             {tab === "look" && <LookPanel dance={doc.dance} onChange={(v) => change((d) => ({ ...d, dance: { ...d.dance, ...v } }), "look")} />}
             {tab === "music" && <MusicPanel dance={doc.dance} listening={listening} onListen={listen} onChange={(v, tag) => change((d) => ({ ...d, dance: { ...d.dance, ...v } }), tag)} />}
           </div>
-          <div className="no-bar hidden min-h-0 flex-1 overflow-y-auto border-t border-line p-2.5 roomy:block">
-            <h2 className="mb-2 text-sm font-extrabold text-ink">Ready-made moves</h2>
-            {tab && <Library studio={studio} dance={doc.dance} onPick={addPreset} />}
+          <div className="no-bar hidden min-h-0 flex-1 overflow-y-auto border-t border-line px-2.5 pb-2.5 pt-2 roomy:block">
+            <h2 className="mb-2 text-sm font-extrabold text-ink">Library</h2>
+            {roomy && <Library studio={studio} dancer={doc.dance.dancer} look={doc.dance.look} shelf={shelf} onShelf={setShelf} last={lastPlayed} note={added} onMove={addPreset} onAdd={addSequence} onPlay={(r) => showRoutine(r, shelf === "dances", doc.dance.dancer, false)} />}
           </div>
         </aside>
       )}
 
-      <GameModal open={sheet === "library"} onClose={() => setSheet(null)} title="Add a ready-made move">
-        {doc && <Library studio={studio} dance={doc.dance} onPick={addPreset} />}
+      <GameModal open={sheet === "library"} onClose={() => setSheet(null)} title="Library">
+        {sheet === "library" && (
+          <Library studio={studio} dancer={doc?.dance.dancer ?? "f"} look={doc?.dance.look ?? DEFAULT_LOOK.f} shelf={shelf} onShelf={setShelf} last={lastPlayed} note={added} onDone={() => setSheet(null)}
+            onMove={(p, name) => { if (!live.current.doc) { begin({ ...newDance("f", "My dance") }); setSheet("library"); } addPreset(p, name); }}
+            onAdd={(r) => { if (addSequence(r)) { setMode("edit"); } }} onPlay={(r) => showRoutine(r, shelf === "dances", doc?.dance.dancer ?? "f", true)} />
+        )}
       </GameModal>
       <DancesSheet open={sheet === "dances"} studio={studio} dances={dances} current={doc?.dance.id ?? ""} onClose={() => setSheet(null)}
         onOpen={(id) => { const d = dances.find((x) => x.id === id); if (d) begin(d); }}
         onNew={() => { setSheet(null); setMode("pick"); }}
-        onExample={() => { begin(exampleDance(doc?.dance.dancer ?? "f")); setToast("Press Play to watch, or change any move"); }}
+        onLibrary={() => openLibrary("dances")}
         onRename={(name) => { if (doc && name !== doc.dance.name) change((d) => ({ ...d, dance: { ...d.dance, name } })); }}
         onShare={() => void share()}
         onDelete={(id) => {

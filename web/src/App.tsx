@@ -9,7 +9,7 @@ const RULES = (
     <ol className="flex list-decimal flex-col gap-2 pl-5">
       <li>Choose a dancer.</li>
       <li>Drag the dots to pose the hands, elbows, knees, hips and head. The sliders do the same with more care.</li>
-      <li>Press <strong>Add</strong> for the next move, or pick a ready-made one from <strong>Moves</strong>.</li>
+      <li>Press <strong>Add</strong> for the next move, or open the <strong>Library</strong> for ready-made moves, sequences and famous dances to watch and copy.</li>
       <li>Hold and drag the little pictures to change the order. The <strong>Move</strong> tab sets how many beats each one lasts.</li>
       <li>Press <strong>Play</strong> to see the whole dance on the beat.</li>
     </ol>
@@ -22,7 +22,7 @@ export default function App() {
   const [can3D] = useState(canDraw3D);
   return (
     <GameShell
-      topbar={<GameTopbar title="K-pop Dance Maker" rules={RULES} about={<p>Choreograph your own dance and watch it on stage. The dancers and the music are original, made for this game.</p>} actions={<GameThemeToggle />} />}
+      topbar={<GameTopbar title="K-pop Dance Maker" rules={RULES} about={<p>Choreograph your own dance and watch it on stage. The famous dances follow their traditional steps, and the K-pop style ones were made up for this game. The dancers and the music are original, made for this game.</p>} actions={<GameThemeToggle />} />}
     >
       {can3D ? (
         <Game />

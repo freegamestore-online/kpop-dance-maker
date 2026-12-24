@@ -12,7 +12,7 @@ const PATHS = {
   pause: <><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" /><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" /></>,
   stop: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />,
   plus: <path d="M12 5v14M5 12h14" />,
-  star: <path d="m12 3.500 2.600 5.400 5.900.800-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.800z" />,
+  library: <><rect x="4" y="4" width="4" height="16" rx="1" /><rect x="8" y="4" width="4" height="16" rx="1" /><path d="m13.6 5.700 3.800-1.100 4 14.300-3.800 1.100z" /></>,
   left: <path d="m14.500 5-7 7 7 7" />,
   right: <path d="m9.500 5 7 7-7 7" />,
   earlier: <path d="M20 12H5M11 5.500 4.500 12l6.500 6.500" />,

@@ -5,8 +5,8 @@ import { cleanName, type Dance } from "../lib/dance";
 import { Icon } from "./ui";
 import { Thumb } from "./Thumb";
 
-export function DancesSheet({ open, studio, dances, current, onClose, onOpen, onNew, onExample, onRename, onDelete, onShare }: {
-  open: boolean; studio: Studio | null; dances: Dance[]; current: string; onClose: () => void; onOpen: (id: string) => void; onNew: () => void; onExample: () => void;
+export function DancesSheet({ open, studio, dances, current, onClose, onOpen, onNew, onLibrary, onRename, onDelete, onShare }: {
+  open: boolean; studio: Studio | null; dances: Dance[]; current: string; onClose: () => void; onOpen: (id: string) => void; onNew: () => void; onLibrary: () => void;
   onRename: (name: string) => void; onDelete: (id: string) => void; onShare: () => void;
 }) {
   const [gone, setGone] = useState<Dance | null>(null);
@@ -25,7 +25,7 @@ export function DancesSheet({ open, studio, dances, current, onClose, onOpen, on
           </label>
           <div className="grid grid-cols-3 gap-1.5">
             <GameButton size="sm" onClick={onNew}>New</GameButton>
-            <GameButton size="sm" variant="secondary" onClick={onExample}>Example</GameButton>
+            <GameButton size="sm" variant="secondary" onClick={onLibrary}>Library</GameButton>
             <GameButton size="sm" variant="secondary" onClick={onShare}>Share</GameButton>
           </div>
           <ul className="flex flex-col gap-1.5">

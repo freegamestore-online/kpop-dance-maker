@@ -1,25 +1,7 @@
 import { Euler, MathUtils, Quaternion, Vector3 } from "three";
-import { type Dance, makeMove, type MoveStyle, newDance } from "../lib/dance";
-import { clampKey, mirrorPose, type Pose, type PoseKey, REST, roundPose, type Side } from "../lib/pose";
+import { clampKey, type Pose, type PoseKey, REST, roundPose, type Side } from "../lib/pose";
+import { type Group, MORE, type Recipe } from "./moves";
 import { BODY, type BodyType, Rig, sgn } from "./rig";
-
-type V3 = [number, number, number];
-/** Where a foot stands: side, forward, lift, then the way the toes point and how far the heel is up. */
-interface Foot { x: number; z?: number; up?: number; out?: number; heel?: number; knee?: V3 }
-interface Hand { at: V3; elbow?: V3 }
-interface Recipe {
-  name: string;
-  group: "Basics" | "Arms" | "Legs" | "Big moves";
-  /** Straight joint values. */
-  set?: Partial<Pose>;
-  /** Hips: sideways, down, forward, in metres. */
-  hips?: V3;
-  feet?: Partial<Record<Side, Foot>>;
-  /** Wrists, in metres from the middle of the shoulders: outwards, up, forward. */
-  hands?: Partial<Record<Side, Hand>>;
-  /** Set after the hands are placed: hand shapes and wrist turns. */
-  after?: Partial<Pose>;
-}
 
 const RECIPES: Recipe[] = [
   { name: "Ready", group: "Basics", feet: { L: { x: 0.13, out: 12 }, R: { x: 0.13, out: 12 } } },
@@ -181,7 +163,8 @@ function cook(rig: Rig, r: Recipe): Pose {
 
 export interface Preset {
   name: string;
-  group: Recipe["group"];
+  /** Left out for in-between steps, which only sequences use. */
+  group?: Group;
   pose: Pose;
 }
 
@@ -191,31 +174,11 @@ const made: Partial<Record<BodyType, Preset[]>> = {};
 export function presets(type: BodyType): Preset[] {
   return (made[type] ??= (() => {
     const rig = new Rig(type);
-    return RECIPES.map((r) => ({ name: r.name, group: r.group, pose: cook(rig, r) }));
+    return [...RECIPES, ...MORE].map((r) => ({ name: r.name, group: r.group, pose: cook(rig, r) }));
   })());
 }
 
 export function presetPose(type: BodyType, name: string): Pose {
   const p = presets(type).find((x) => x.name === name);
   return { ...(p?.pose ?? REST) };
-}
-
-/** A finished routine to watch, copy or change. */
-export function exampleDance(type: BodyType): Dance {
-  const d = newDance(type, "Example dance");
-  const m = (name: string, beats: number, style: MoveStyle, flip = false) => {
-    const pose = presetPose(type, name);
-    return makeMove(flip ? mirrorPose(pose) : pose, beats, style);
-  };
-  d.crew = 3;
-  d.moves = [
-    m("Ready", 1, "smooth"),
-    m("Hip pop", 1, "snap"), m("Hip pop", 1, "snap", true), m("Hip pop", 0.5, "snap"), m("Hip pop", 0.5, "snap", true),
-    m("Point up", 1, "snap"), m("Point down", 1, "snap"), m("Point up", 1, "snap", true), m("Point down", 1, "snap", true),
-    m("Arm wave", 1, "smooth"), m("Arm wave", 1, "smooth", true), m("Spin", 2, "smooth"),
-    m("Low bounce", 1, "bounce"), m("Knee up", 1, "bounce"), m("Low bounce", 1, "bounce"), m("Knee up", 1, "bounce", true),
-    m("Side slide", 1, "smooth"), m("Side slide", 1, "smooth", true), m("Star jump", 1, "bounce"), m("Cool cross", 1, "snap"),
-    m("Finger heart", 2, "snap"), m("Final pose", 2, "snap"),
-  ];
-  return d;
 }
