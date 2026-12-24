@@ -101,6 +101,8 @@ export class Studio {
   private idleBeat = 0;
   private slow = 0;
   private lost = false;
+  private covered = false;
+  private skipped = 0;
   private readonly watch: ResizeObserver;
 
   // Thumbnails
@@ -207,6 +209,11 @@ export class Studio {
     this.autoCam = on;
     this.touched = false;
     if (!on) { this.yaw = 0; this.pitch = 5; this.zoom = 1; }
+  }
+
+  cover(on: boolean): void {
+    this.covered = on;
+    this.wake();
   }
 
   setLoop(on: boolean): void {
@@ -373,6 +380,7 @@ export class Studio {
   private frame = (now: number) => {
     this.raf = requestAnimationFrame(this.frame);
     if (this.lost || document.hidden) return;
+    if (this.covered && this.mode !== "play") { this.hurry(now); return; }
     const busy = this.mode !== "edit" || now < this.awake || this.fingers.size > 0;
     if (!busy && now - this.last < 110) {
       this.develop();
@@ -382,8 +390,19 @@ export class Studio {
     this.last = now;
     this.draw(dt);
     if (this.mode !== "play") this.develop();
-    else this.tune(dt);
+    else {
+      this.tune(dt);
+      // A picture now and then, so the strip under a show fills in without a hitch.
+      if (++this.skipped >= 6) { this.skipped = 0; this.develop(); }
+    }
   };
+
+  /** While a sheet covers the stage, the time goes to its pictures instead. */
+  private hurry(now: number): void {
+    const end = performance.now() + 10;
+    while (this.jobs.length && performance.now() < end) this.develop();
+    if (now - this.last > 250) { this.last = now; this.draw(0.016); }
+  }
 
   /** Give up sharpness before smoothness on slower phones. */
   private tune(dt: number): void {
