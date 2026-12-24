@@ -5,13 +5,16 @@ import {
 import type { Dance } from "../lib/dance";
 import { type Joint, type JointId, JOINTS, type SliderKey } from "../lib/joints";
 import { DEFAULT_LOOK, HAIRS, type Look } from "../lib/looks";
-import { clampKey, type Pose, type PoseKey, REST, roundPose, type Side } from "../lib/pose";
+import { clampKey, FINGER_KEYS, legKeys, type Pose, type PoseKey, REST, roundPose, type Side } from "../lib/pose";
 import { Dancer } from "./dancer";
+import { aimHand, keepLocks, kept, type Pins, pinsOf, reachArm, reachLeg } from "./hold";
 import type { Music } from "./music";
 import { presetPose } from "./presets";
-import type { Blend, BodyType } from "./rig";
+import { type Blend, type BodyType, fingerCurl, setFinger } from "./rig";
+import { RingView } from "./ringView";
 import { blendPoses, copyBlend, cueAt, groove, PoseCache, totalBeats } from "./sampler";
 import { Stage } from "./stage";
+import { type RingName, rings, twistOf } from "./turn";
 
 export type Mode = "pick" | "edit" | "play";
 export type View = "front" | "side" | "back";
@@ -21,6 +24,10 @@ export interface StudioEvents {
   pose(p: Pose, done: boolean): void;
   select(j: JointId): void;
   pick(type: BodyType): void;
+  /** The joints that are locked now. */
+  locks(ids: JointId[]): void;
+  /** A short word of help. */
+  note(text: string): void;
   /** Sent when the move being danced changes. -1 while counting in. */
   cue(index: number, count: number): void;
   ended(): void;
@@ -51,6 +58,52 @@ function dot(fill: string, ring: string): CanvasTexture {
   return new CanvasTexture(c);
 }
 
+/** Same shape for every lock: a blue square with a padlock. */
+function padlock(ring: string): CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  if (g) {
+    g.beginPath();
+    g.roundRect(6, 6, 52, 52, 12);
+    g.fillStyle = "#1668e3";
+    g.fill();
+    g.lineWidth = 5;
+    g.strokeStyle = ring;
+    g.stroke();
+    g.strokeStyle = g.fillStyle = "#ffffff";
+    g.lineWidth = 5;
+    g.beginPath();
+    g.arc(32, 28, 8, Math.PI, 0);
+    g.stroke();
+    g.beginPath();
+    g.roundRect(19, 28, 26, 19, 4);
+    g.fill();
+  }
+  return new CanvasTexture(c);
+}
+
+/** A finger or the mouse holding something. */
+interface Grab {
+  id: number;
+  joint: JointId | null;
+  x0: number; y0: number; x: number; y: number;
+  moved: boolean;
+  /** A locked joint: it can be unlocked with a long press, but not moved. */
+  stuck: boolean;
+  plane: Plane; off: Vector3; at: Vector3;
+  start: Pose;
+  ring?: { name: RingName; turn: (deg: number) => Pose; mid: { x: number; y: number }; round: number; along: { x: number; y: number }; last: number; deg: number };
+}
+
+/** With two fingers down: posing two joints, turning one, moving the camera, or not clear yet. */
+type Gesture = "pose" | "ask" | "twist" | "camera";
+
+/** Joints nearer the middle of the body move first, so hands and feet end up under their fingers. */
+const ORDER = ["body", "hips", "leg", "waist", "chest", "neck", "head", "shoulder", "elbow", "knee", "hand", "foot", "fingers"];
+const rank = (j: JointId | null) => ORDER.findIndex((n) => (j ?? "").endsWith(n));
+const wrapDeg = (d: number) => MathUtils.euclideanModulo(d + 180, 360) - 180;
+
 interface Member { dancer: Dancer; key: string; cache: PoseCache }
 
 /** Owns the canvas: both dancers, the joint handles, the cameras and the show. */
@@ -71,7 +124,13 @@ export class Studio {
   private mixT = 1;
   private joint: JointId = "Rhand";
   private readonly handles = new Map<JointId, Sprite>();
-  private readonly dots: { idle: CanvasTexture; on: CanvasTexture };
+  private readonly dots: Record<"idle" | "on" | "lock" | "lockOn", CanvasTexture>;
+  private readonly rings = new RingView();
+  private hover: RingName | null = null;
+  private readonly locks = new Set<JointId>();
+  private pins: Pins = {};
+  /** The pose that `pins` belong to. Any other pose came from elsewhere, so they are taken again. */
+  private pinned: Pose | null = null;
 
   // Camera
   private yaw = 0;
@@ -84,7 +143,11 @@ export class Studio {
 
   // Pointers
   private readonly fingers = new Map<number, { x: number; y: number }>();
-  private grab: { id: number; joint: JointId | null; x0: number; y0: number; moved: boolean; plane: Plane; off: Vector3; start: Pose; at: Vector3 } | null = null;
+  private readonly grabs = new Map<number, Grab>();
+  private gesture: Gesture = "pose";
+  private twist = { angle: 0, spread: 0, x: 0, y: 0, sign: 0 };
+  private dirty = false;
+  private press = 0;
   private pinch = 0;
 
   // Playing
@@ -117,7 +180,8 @@ export class Studio {
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.stage = new Stage(this.scene);
     this.scene.background = this.stage.background;
-    this.dots = { idle: dot("rgba(255,255,255,0.92)", "#7a2fd6"), on: dot("#ff3d8f", "#ffffff") };
+    this.dots = { idle: dot("rgba(255,255,255,0.92)", "#7a2fd6"), on: dot("#ff3d8f", "#ffffff"), lock: padlock("#ffffff"), lockOn: padlock("#ff3d8f") };
+    this.scene.add(this.rings.group);
     for (const j of JOINTS) {
       const s = new Sprite(new SpriteMaterial({ map: this.dots.idle, depthTest: false, transparent: true }));
       s.renderOrder = 10;
@@ -130,6 +194,7 @@ export class Studio {
     canvas.addEventListener("pointerup", this.up);
     canvas.addEventListener("pointercancel", this.up);
     canvas.addEventListener("wheel", this.wheel, { passive: false });
+    canvas.addEventListener("contextmenu", this.noMenu);
     canvas.addEventListener("webglcontextlost", this.gone);
     canvas.addEventListener("webglcontextrestored", this.back);
     this.watch = new ResizeObserver(() => this.resize());
@@ -151,8 +216,9 @@ export class Studio {
     const was = this.mode;
     this.mode = mode;
     this.touched = false;
-    this.grab = null;
+    this.letGo();
     if (mode === "pick") {
+      this.unlockAll();
       this.setupPair();
       this.yaw = 0; this.pitch = 6; this.zoom = 1;
     } else {
@@ -220,19 +286,63 @@ export class Studio {
     this.loop = on;
   }
 
-  /** Slider value for a joint, including the worked-out "drop low". */
+  /** Slider value for a joint, including the worked-out "drop low" and finger curls. */
   read(p: Pose, key: SliderKey): number {
-    if (key !== "low") return p[key];
-    return this.crew[0]?.dancer.rig.lowOf(p) ?? 0;
+    if (key === "low") return this.crew[0]?.dancer.rig.lowOf(p) ?? 0;
+    const finger = FINGER_KEYS.findIndex((k) => key.slice(1) === k);
+    return finger < 0 ? p[key] : fingerCurl(p, key[0] as Side, finger);
   }
 
-  /** Move one slider. Hips and "drop low" keep the feet where they are. */
-  slide(p: Pose, key: SliderKey, v: number): Pose {
+  /** Move one slider. Hips and "drop low" keep the feet where they are, and locked joints stay. */
+  slide(p: Pose, key: SliderKey, v: number, joint: JointId): Pose {
     const rig = this.crew[0]?.dancer.rig;
     if (!rig) return key === "low" ? p : { ...p, [key]: clampKey(key, v) };
-    if (key === "low") return rig.setLow(p, v);
-    if (key === "hipP" || key === "hipS" || key === "hipT") return rig.tiltHips(p, key, v);
-    return { ...p, [key]: clampKey(key as PoseKey, v) };
+    const from = this.read(p, key);
+    const make = (t: number): Pose => {
+      const to = from + (v - from) * t;
+      const finger = FINGER_KEYS.findIndex((k) => key.slice(1) === k);
+      if (key === "low") return rig.setLow(p, to);
+      if (finger >= 0) return setFinger(p, key[0] as Side, finger, to);
+      if (key === "hipP" || key === "hipS" || key === "hipT") return rig.tiltHips(p, key, to);
+      return { ...p, [key]: clampKey(key as PoseKey, to) };
+    };
+    const next = this.attempt(p, joint, make);
+    if (!next) return p;
+    this.pinned = next;
+    return next;
+  }
+
+  // ---- Locks ----
+
+  toggleLock(id: JointId): void {
+    const rig = this.crew[0]?.dancer.rig;
+    if (!rig) return;
+    if (!this.locks.delete(id)) this.locks.add(id);
+    this.pins = pinsOf(rig, this.pose, this.locks, this.pinned === this.pose ? this.pins : {});
+    this.pinned = this.pose;
+    this.on.locks([...this.locks]);
+    this.wake();
+  }
+  unlockAll(): void {
+    if (!this.locks.size) return;
+    this.locks.clear();
+    this.pins = {};
+    this.on.locks([]);
+    this.wake();
+  }
+
+  /** Make a change, put the locked joints back, and go less far when that can't be done. */
+  private attempt(from: Pose, joint: JointId, make: (t: number) => Pose | null): Pose | null {
+    const rig = (this.crew[0] as Member).dancer.rig;
+    if (!this.locks.size) return make(1);
+    if (this.pinned !== from) { this.pins = pinsOf(rig, from, this.locks); this.pinned = from; }
+    for (const t of [1, 0.5, 0.2]) {
+      const raw = make(t);
+      if (!raw) return null;
+      const next = keepLocks(rig, from, raw, joint, this.locks, this.pins);
+      if (kept(rig, next, joint, this.pins)) return next;
+    }
+    return null;
   }
 
   play(fromBeat = 0, countIn = 4): void {
@@ -290,14 +400,16 @@ export class Studio {
     c.removeEventListener("pointerup", this.up);
     c.removeEventListener("pointercancel", this.up);
     c.removeEventListener("wheel", this.wheel);
+    c.removeEventListener("contextmenu", this.noMenu);
+    clearTimeout(this.press);
     c.removeEventListener("webglcontextlost", this.gone);
     c.removeEventListener("webglcontextrestored", this.back);
     for (const m of [...this.crew, ...Object.values(this.pair)]) m.dancer.dispose();
     for (const b of Object.values(this.booth?.dancer ?? {})) b.d.dispose();
     this.booth?.target.dispose();
     this.stage.dispose();
-    this.dots.idle.dispose();
-    this.dots.on.dispose();
+    for (const t of Object.values(this.dots)) t.dispose();
+    this.rings.dispose();
     this.renderer.dispose();
   }
 
@@ -334,7 +446,7 @@ export class Studio {
         this.scene.remove(have.dancer.group);
         have.dancer.dispose();
         this.crew[i] = this.member(d.dancer, look);
-        if (i === 0) this.to = this.from = null;
+        if (i === 0) { this.to = this.from = null; this.pinned = null; }
       } else if (!have) this.crew[i] = this.member(d.dancer, look);
       else if (have.key !== key) {
         have.dancer.setLook(look);
@@ -537,14 +649,14 @@ export class Studio {
       dist = this.fit(2.2, (1.95 * this.h) / Math.max(80, this.h - top - foot));
       goal.y = 0.9;
     } else if (this.mode === "edit") {
-      if (!this.grab?.joint) this.reach += (this.span() - this.reach) * (dt === 0 ? 1 : Math.min(1, dt * 6));
+      if (!this.holding()) this.reach += (this.span() - this.reach) * (dt === 0 ? 1 : Math.min(1, dt * 6));
       dist = this.fit(this.reach, 2.25) * this.zoom;
       const lead = this.crew[0];
       goal.x = this.pose.x / 100;
       goal.z = this.pose.z / 100;
       goal.y = 0.96;
       if (this.zoom < 0.85 && lead) goal.lerp(this.spot(this.joint), MathUtils.clamp((0.85 - this.zoom) * 2.6, 0, 0.9));
-      if (this.grab?.joint) goal.copy(this.aim);
+      if (this.holding()) goal.copy(this.aim);
       if (this.yawGoal !== null) {
         const left = MathUtils.euclideanModulo(this.yawGoal - this.yaw + 180, 360) - 180;
         if (Math.abs(left) < 0.6) { this.yaw = this.yawGoal; this.yawGoal = null; }
@@ -594,25 +706,41 @@ export class Studio {
     else if (id === "chest") v.set(0, 0.1, 0);
     else if (id === "hips") v.set(0, -0.01, 0);
     else if (id === "body") v.set(0, 0.01, 0.3);
+    else if (id === "neck") v.set(0, 0.03, 0);
     else if (id.endsWith("hand")) v.set(0, -0.055, 0);
+    else if (id.endsWith("fingers")) v.set(0, -0.15, 0);
     else if (id.endsWith("leg")) v.set(id[0] === "L" ? 0.055 : -0.055, -0.07, 0);
     else if (id.endsWith("foot")) v.set(0, -0.02, 0.05);
     return v.applyMatrix4(bone.matrixWorld);
   }
 
+  /** Finger dots only show when they are wanted, or they would crowd the hands. */
+  private showsDot(id: JointId): boolean {
+    return !id.endsWith("fingers") || this.zoom < 0.7 || (this.joint[0] === id[0] && /(hand|fingers)$/.test(this.joint));
+  }
+  private pixels(px: number, at: Vector3): number {
+    return (px / this.h) * 2 * at.distanceTo(this.camera.position) * Math.tan((FOV / 2) * MathUtils.DEG2RAD);
+  }
+
   private placeHandles(): void {
     const show = this.mode === "edit" && this.crew.length > 0;
+    const small = this.h < 260 ? 0.85 : 1;
     for (const [id, s] of this.handles) {
-      s.visible = show;
-      if (!show) continue;
+      s.visible = show && this.showsDot(id);
+      if (!s.visible) continue;
       s.position.copy(this.spot(id));
-      const on = id === this.joint;
-      s.material.map = on ? this.dots.on : this.dots.idle;
-      s.material.opacity = on ? 1 : 0.82;
-      const px = (on ? 25 : id === "body" ? 20 : 15) * (this.h < 260 ? 0.85 : 1);
-      const d = s.position.distanceTo(this.camera.position);
-      s.scale.setScalar((px / this.h) * 2 * d * Math.tan((FOV / 2) * MathUtils.DEG2RAD));
+      const on = id === this.joint, locked = this.locks.has(id);
+      s.material.map = this.dots[locked ? (on ? "lockOn" : "lock") : on ? "on" : "idle"];
+      s.material.opacity = on || locked ? 1 : 0.82;
+      s.scale.setScalar(this.pixels((on ? 25 : id === "body" || locked ? 20 : 15) * small, s.position));
     }
+    const held = [...this.grabs.values()].filter((g) => g.joint);
+    const turning = held.find((g) => g.ring)?.ring?.name ?? null;
+    if (!show || this.locks.has(this.joint) || (!turning && held.some((g) => g.moved)) || this.gesture === "twist") { this.rings.hide(); return; }
+    const rig = (this.crew[0] as Member).dancer.rig;
+    const mid = this.joint === "head" ? new Vector3(0, 0.12, 0).applyMatrix4(rig.b("head").matrixWorld) : this.spot(this.joint);
+    const all = rings(rig, this.pose, this.joint);
+    this.rings.show(turning ? all.filter((r) => r.name === turning) : all, mid, this.pixels(Math.min(50, this.h * 0.15), mid), this.camera, turning ?? this.hover);
   }
 
   private screen(v: Vector3): { x: number; y: number } {
@@ -625,13 +753,14 @@ export class Studio {
     return this.screen(this.spot(id));
   }
 
-  private nearest(x: number, y: number): JointId | null {
-    let best: JointId | null = null, bestD = 30;
+  private nearest(x: number, y: number, within = 30): JointId | null {
+    let best: JointId | null = null, bestD = within;
     for (const j of JOINTS) {
+      if (!this.showsDot(j.id)) continue;
       const p = this.spot(j.id);
       const s = this.screen(p);
       let d = Math.hypot(s.x - x, s.y - y);
-      if (d > 30) continue;
+      if (d > within) continue;
       // Where handles overlap, prefer the one in front, and the one already chosen.
       d += (p.distanceTo(this.camera.position) - this.camera.position.distanceTo(this.aim)) * 12;
       if (j.id === this.joint) d -= 5;
@@ -652,36 +781,105 @@ export class Studio {
     return r;
   }
 
+  private readonly noMenu = (e: Event) => e.preventDefault();
+  private holding(): boolean {
+    for (const g of this.grabs.values()) if (g.joint) return true;
+    return false;
+  }
+
   private down = (e: PointerEvent) => {
     if (e.button > 0) return;
     const p = this.point(e);
     this.fingers.set(e.pointerId, p);
     try { this.canvas.setPointerCapture(e.pointerId); } catch { /* the pointer already left */ }
     this.wake();
-    if (this.fingers.size === 2) {
-      if (this.grab?.joint && this.grab.moved) this.on.pose(roundPose(this.pose), true);
-      this.grab = null;
-      this.pinch = this.spread();
-      return;
-    }
+    clearTimeout(this.press);
     if (this.fingers.size > 2) return;
+    if (this.fingers.size === 2) { this.second(e.pointerId, p); return; }
+    this.gesture = "pose";
+    this.grabs.clear();
     if (this.mode === "edit" && this.mixT < 1 && this.to) {
       // Finish the glide at once, so a quick finger still catches a joint.
       this.mixT = 1;
       this.drawEdit(0);
+      this.placeHandles();
     }
-    const joint = this.mode === "edit" ? this.nearest(p.x, p.y) : null;
+    // A dot under the finger wins, then a ring, then a dot close by.
+    let joint: JointId | null = null, ring: { name: RingName; at: Vector3 } | null = null;
+    if (this.mode === "edit") {
+      joint = this.nearest(p.x, p.y, 16);
+      if (!joint) ring = this.rings.hit(p.x, p.y, e.pointerType === "mouse" ? 9 : 14, this.camera, (v) => this.screen(v));
+      if (!joint && !ring) joint = this.nearest(p.x, p.y);
+    }
+    if (ring) { this.grabRing(e.pointerId, p, ring); return; }
+    this.grabs.set(e.pointerId, this.take(e.pointerId, joint, p));
+    if (!joint) return;
+    if (joint !== this.joint) {
+      this.joint = joint;
+      this.on.select(joint);
+    }
+    const id = joint;
+    this.press = window.setTimeout(() => {
+      const g = this.grabs.get(e.pointerId);
+      if (!g || g.moved || this.fingers.size !== 1) return;
+      this.grabs.clear();
+      this.toggleLock(id);
+      navigator.vibrate?.(18);
+      const name = (JOINTS.find((j) => j.id === id) as Joint).label;
+      this.on.note(this.locks.has(id) ? `${name} locked` : `${name} unlocked`);
+    }, 480);
+  };
+
+  private take(id: number, joint: JointId | null, p: { x: number; y: number }): Grab {
     const at = joint ? this.grabSpot(joint) : new Vector3();
     const plane = new Plane();
     if (joint === "body") plane.set(new Vector3(0, 1, 0), 0);
     else plane.setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new Vector3()), at);
     const hit = this.ray(p.x, p.y).ray.intersectPlane(plane, new Vector3());
-    this.grab = { id: e.pointerId, joint, x0: p.x, y0: p.y, moved: false, plane, off: hit ? at.clone().sub(hit) : new Vector3(), start: this.pose, at };
-    if (joint && joint !== this.joint) {
-      this.joint = joint;
-      this.on.select(joint);
+    return { id, joint, x0: p.x, y0: p.y, x: p.x, y: p.y, moved: false, stuck: !!joint && this.locks.has(joint), plane, off: hit ? at.clone().sub(hit) : new Vector3(), start: this.pose, at };
+  }
+
+  private grabRing(id: number, p: { x: number; y: number }, hit: { name: RingName; at: Vector3 }): void {
+    const rig = (this.crew[0] as Member).dancer.rig;
+    const mid = this.rings.center.clone();
+    rig.prepare(this.pose);
+    const ring = rings(rig, this.pose, this.joint).find((r) => r.name === hit.name);
+    if (!ring) return;
+    const facing = ring.axis.dot(this.camera.position.clone().sub(mid).normalize());
+    const c = this.screen(mid);
+    // How far a point on the ring moves on screen for one radian of turning. The ends of a ring
+    // seen edge on hardly move, so there the drag counts as one along its near side.
+    const eye = this.camera.position.clone().sub(mid).normalize();
+    let touch = hit.at.clone().sub(mid);
+    if (Math.abs(touch.dot(eye)) < touch.length() * 0.5) touch = eye.projectOnPlane(ring.axis).setLength(touch.length());
+    const spot = mid.clone().add(touch);
+    const s0 = this.screen(spot), s1 = this.screen(spot.clone().addScaledVector(ring.axis.clone().cross(touch), 0.05));
+    const along = { x: (s1.x - s0.x) / 0.05, y: (s1.y - s0.y) / 0.05 };
+    this.grabs.set(id, {
+      ...this.take(id, this.joint, p),
+      ring: { name: hit.name, turn: ring.turn, mid: c, round: Math.abs(facing) > 0.45 ? Math.sign(facing) : 0, along, last: Math.atan2(p.y - c.y, p.x - c.x) * MathUtils.RAD2DEG, deg: 0 },
+    });
+  }
+
+  /** A second finger: on another dot it poses that joint too, elsewhere it turns the first joint or moves the camera. */
+  private second(id: number, p: { x: number; y: number }): void {
+    const first = [...this.grabs.values()][0];
+    if (first?.ring) return;
+    if (this.mode === "edit" && first?.joint && !first.stuck) {
+      const other = this.nearest(p.x, p.y, 20);
+      if (other && other !== first.joint && !this.locks.has(other)) {
+        this.grabs.set(id, this.take(id, other, p));
+        return;
+      }
+      const [a, b] = [...this.fingers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      this.gesture = first.moved ? "twist" : "ask";
+      this.twist = { angle: this.slant(), spread: this.spread(), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, sign: 0 };
+      return;
     }
-  };
+    this.letGo();
+    this.gesture = "camera";
+    this.pinch = this.spread();
+  }
 
   /** The point that a drag really moves, which for a hand is the wrist. */
   private grabSpot(id: JointId): Vector3 {
@@ -689,59 +887,174 @@ export class Studio {
     if (id === "body") return new Vector3(this.pose.x / 100, 0, this.pose.z / 100);
     if (id === "chest") return rig.world("neck");
     if (id === "waist") return rig.world("chest");
-    if (id === "head") return this.spot(id);
+    if (id === "head" || id === "neck" || id.endsWith("fingers")) return this.spot(id);
     return rig.world((JOINTS.find((j) => j.id === id) as Joint).bone);
   }
 
   private move = (e: PointerEvent) => {
     const old = this.fingers.get(e.pointerId);
-    if (!old) return;
     const p = this.point(e);
+    if (!old) {
+      if (e.pointerType === "mouse" && this.mode === "edit") this.look(p);
+      return;
+    }
     this.fingers.set(e.pointerId, p);
     this.wake();
-    if (this.fingers.size === 2) {
+    if (this.gesture === "camera") {
+      if (this.fingers.size !== 2) return;
       const s = this.spread();
       if (this.pinch > 0 && s > 0) this.zoomBy(this.pinch / s);
       this.pinch = s;
       this.turn((p.x - old.x) / 2, (p.y - old.y) / 2);
       return;
     }
-    const g = this.grab;
-    if (!g || g.id !== e.pointerId) return;
+    if (this.gesture === "ask" || this.gesture === "twist") { this.turning(); return; }
+    const g = this.grabs.get(e.pointerId);
+    if (!g) return;
     if (!g.moved && Math.hypot(p.x - g.x0, p.y - g.y0) < 5) return;
-    if (!g.moved && !g.joint) g.moved = true;
+    clearTimeout(this.press);
+    if (g.stuck) {
+      if (!g.moved) this.on.note("That joint is locked. Hold its dot to unlock it");
+      g.moved = true;
+      return;
+    }
     g.moved = true;
     if (!g.joint) {
       if (this.mode !== "pick") this.turn(p.x - old.x, p.y - old.y);
       return;
     }
-    const next = this.drag(g, p.x, p.y);
-    if (!next) return;
+    if (g.ring) this.spin(g, p);
+    else this.follow(g, p);
+  };
+
+  /** Mouse over the rings: show what a press would do. */
+  private look(p: { x: number; y: number }): void {
+    const dot = this.nearest(p.x, p.y, 16);
+    const hot = dot ? null : this.rings.hit(p.x, p.y, 9, this.camera, (v) => this.screen(v))?.name ?? null;
+    this.canvas.style.cursor = hot || dot || this.nearest(p.x, p.y) ? "grab" : "";
+    if (hot !== this.hover) { this.hover = hot; this.wake(); }
+  }
+
+  private changed(next: Pose): void {
+    this.dirty = true;
+    this.pinned = next;
     this.pose = next;
     this.setPose(next, true);
     this.on.pose(next, false);
-  };
+  }
+
+  /** Move every held joint to its finger, from the middle of the body outwards. */
+  private follow(moving: Grab, to: { x: number; y: number }): void {
+    let p = this.pose;
+    const held = [...this.grabs.values()].filter((g) => g.joint && !g.ring && !g.stuck).sort((a, b) => rank(a.joint) - rank(b.joint));
+    for (const g of held) {
+      const x = g === moving ? to.x : g.x, y = g === moving ? to.y : g.y;
+      const next = this.attempt(p, g.joint as JointId, (t) => this.drag(g, p, g.x + (x - g.x) * t, g.y + (y - g.y) * t, held));
+      if (next) { p = next; this.pinned = next; }
+    }
+    moving.x = to.x;
+    moving.y = to.y;
+    if (p !== this.pose) this.changed(p);
+  }
+
+  private spin(g: Grab, p: { x: number; y: number }): void {
+    const r = g.ring as NonNullable<Grab["ring"]>;
+    if (r.round) {
+      const a = Math.atan2(p.y - r.mid.y, p.x - r.mid.x) * MathUtils.RAD2DEG;
+      r.deg -= wrapDeg(a - r.last) * r.round;
+      r.last = a;
+    } else {
+      const len = Math.max(400, r.along.x ** 2 + r.along.y ** 2);
+      r.deg = (((p.x - g.x0) * r.along.x + (p.y - g.y0) * r.along.y) / len) * MathUtils.RAD2DEG;
+    }
+    const next = this.attempt(this.pose, g.joint as JointId, (t) => (t === 1 ? r.turn(r.deg) : null));
+    if (next) this.changed(next);
+  }
+
+  /** Two fingers with one on a joint: turning them twists it, spreading them zooms. */
+  private turning(): void {
+    const [a, b] = [...this.fingers.values()];
+    const g = [...this.grabs.values()][0];
+    if (!a || !b || !g?.joint) return;
+    const w = this.twist, angle = this.slant(), by = wrapDeg(angle - w.angle);
+    if (this.gesture === "ask") {
+      const wide = Math.abs(this.spread() - w.spread), far = Math.hypot((a.x + b.x) / 2 - w.x, (a.y + b.y) / 2 - w.y);
+      if (Math.abs(by) > 8) this.gesture = "twist";
+      else if (wide > 14 || far > 18) {
+        this.letGo();
+        this.gesture = "camera";
+        this.pinch = this.spread();
+      } else return;
+      if (this.gesture !== "twist") return;
+    }
+    w.angle = angle;
+    this.twistBy(g, by);
+  }
+  /** Degrees are clockwise on screen. */
+  private twistBy(g: Grab, deg: number): void {
+    const rig = (this.crew[0] as Member).dancer.rig;
+    const id = g.joint as JointId;
+    const held = id.endsWith("elbow") && this.locks.has(`${id[0]}shoulder` as JointId);
+    rig.prepare(this.pose);
+    const ring = held ? rings(rig, this.pose, id).find((r) => r.name === "twist") : twistOf(rig, this.pose, id);
+    if (!ring) return;
+    if (!this.twist.sign) {
+      const facing = ring.axis.dot(this.camera.position.clone().sub(this.spot(id)).normalize());
+      this.twist.sign = facing < -0.12 ? 1 : -1;
+    }
+    const next = this.attempt(this.pose, id, (t) => ring.turn(this.twist.sign * deg * t));
+    if (next) this.changed(next);
+  }
 
   private up = (e: PointerEvent) => {
     if (!this.fingers.delete(e.pointerId)) return;
     this.wake();
-    const g = this.grab;
-    if (!g || g.id !== e.pointerId) return;
-    this.grab = null;
-    if (g.joint && g.moved) {
-      this.pose = roundPose(this.pose);
-      this.on.pose(this.pose, true);
-    } else if (!g.moved && this.mode === "pick" && e.type === "pointerup") {
-      this.on.pick(g.x0 < this.w / 2 ? "f" : "m");
+    clearTimeout(this.press);
+    const g = this.grabs.get(e.pointerId);
+    this.grabs.delete(e.pointerId);
+    this.twist.sign = 0;
+    if (!this.fingers.size && g && !g.moved && !g.joint && this.mode === "pick" && e.type === "pointerup") this.on.pick(g.x0 < this.w / 2 ? "f" : "m");
+    if (!this.holding()) { this.letGo(); return; }
+    // One finger is left on a joint: it carries on from where it is now.
+    this.gesture = "pose";
+    for (const [id, left] of this.grabs) {
+      const at = this.fingers.get(id);
+      if (at && !left.ring) this.grabs.set(id, { ...this.take(id, left.joint, at), moved: left.moved });
     }
   };
+
+  /** Nothing is held any more: the pose is finished. */
+  private letGo(): void {
+    clearTimeout(this.press);
+    this.grabs.clear();
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.pose = roundPose(this.pose);
+    this.pinned = this.pose;
+    this.on.pose(this.pose, true);
+  }
 
   private wheel = (e: WheelEvent) => {
     e.preventDefault();
     if (this.mode === "pick") return;
-    this.zoomBy(Math.exp(MathUtils.clamp(e.deltaY, -120, 120) * 0.0016));
+    const by = MathUtils.clamp(e.deltaY, -120, 120);
+    const g = [...this.grabs.values()].find((x) => x.joint && !x.ring && !x.stuck);
+    if (g) {
+      clearTimeout(this.press);
+      g.moved = true;
+      this.twistBy(g, by * 0.12);
+      g.start = this.pose;
+      g.x0 = g.x; g.y0 = g.y;
+      if (g.joint) g.at = this.grabSpot(g.joint);
+      return;
+    }
+    this.zoomBy(Math.exp(by * 0.0016));
   };
 
+  private slant(): number {
+    const [a, b] = [...this.fingers.values()];
+    return a && b ? Math.atan2(b.y - a.y, b.x - a.x) * MathUtils.RAD2DEG : 0;
+  }
   private spread(): number {
     const [a, b] = [...this.fingers.values()];
     return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
@@ -759,31 +1072,47 @@ export class Studio {
     this.wake();
   }
 
-  private drag(g: NonNullable<Studio["grab"]>, x: number, y: number): Pose | null {
+  private drag(g: Grab, p: Pose, x: number, y: number, held: Grab[]): Pose | null {
     const rig = (this.crew[0] as Member).dancer.rig;
     const id = g.joint as JointId;
-    const p = this.pose;
-    if (id === "head") {
-      // Turn the face towards the finger.
-      const facing = Math.cos((this.yaw - g.start.turn) * MathUtils.DEG2RAD) >= 0 ? 1 : -1;
-      return { ...p, hdT: clampKey("hdT", g.start.hdT + facing * (x - g.x0) * 0.7), hdP: clampKey("hdP", g.start.hdP + (y - g.y0) * 0.6) };
-    }
-    const hit = this.ray(x, y).ray.intersectPlane(g.plane, new Vector3());
-    if (!hit) return null;
-    const want = hit.add(g.off);
+    const facing = Math.cos((this.yaw - g.start.turn) * MathUtils.DEG2RAD) >= 0 ? 1 : -1;
+    // Turn the face towards the finger.
+    if (id === "head") return { ...p, hdT: clampKey("hdT", g.start.hdT + facing * (x - g.x0) * 0.7), hdP: clampKey("hdP", g.start.hdP + (y - g.y0) * 0.6) };
+    if (id === "neck") return { ...p, nkS: clampKey("nkS", g.start.nkS + facing * (x - g.x0) * 0.5), nkP: clampKey("nkP", g.start.nkP + facing * (y - g.y0) * 0.5) };
+    const point = (o: Grab, ox: number, oy: number) => this.ray(ox, oy).ray.intersectPlane(o.plane, new Vector3())?.add(o.off);
+    const want = point(g, x, y);
+    if (!want) return null;
     if (id === "body") return { ...p, x: clampKey("x", want.x * 100), z: clampKey("z", want.z * 100) };
-    if (id === "hips") return rig.shiftHips(g.start, want.sub(g.at));
+    if (id === "hips" || id.endsWith("leg")) {
+      // The legs are worked out from where the drag began. Everything else is as it is now.
+      const base = { ...p, x: g.start.x, z: g.start.z };
+      for (const k of [...legKeys("L"), ...legKeys("R")]) base[k] = g.start[k];
+      return rig.shiftHips(base, want.sub(g.at));
+    }
     if (id === "waist") return rig.aimTorso(p, "spine", want);
     if (id === "chest") return rig.aimTorso(p, "chest", want);
     const s = id[0] as Side;
     const part = id.slice(1);
-    if (part === "hand") return rig.reachHand(p, s, want);
+    /** With the elbow or knee held as well, the limb bends towards that finger. */
+    const pole = (mid: string, root: string) => {
+      const o = held.find((h) => h.joint === `${s}${mid}`);
+      const to = o && point(o, o.x, o.y);
+      if (!to) return undefined;
+      rig.prepare(p);
+      return to.sub(rig.world(`${root}${s}`).lerp(want, 0.5));
+    };
+    if (part === "fingers") return aimHand(rig, p, s, want);
+    if (part === "hand") return reachArm(rig, p, s, want, this.locks, pole("elbow", "arm"));
     if (part === "elbow") return rig.aimLimb(p, "arm", s, want);
-    if (part === "shoulder") return { ...p, [`${s}Sh`]: clampKey(`${s}Sh`, g.start[`${s}Sh`] + (want.y - g.at.y) * 260) };
-    if (part === "leg") return rig.shiftHips(g.start, want.sub(g.at));
+    if (part === "shoulder") {
+      // Up and down shrugs. Sideways in a side view pushes the shoulder forward or back.
+      rig.prepare(p);
+      const push = want.clone().sub(g.at).dot(new Vector3(0, 0, 1).applyQuaternion(rig.worldQ("chest")));
+      return { ...p, [`${s}Sh`]: clampKey(`${s}Sh`, g.start[`${s}Sh`] + (want.y - g.at.y) * 260), [`${s}Sf`]: clampKey(`${s}Sf`, g.start[`${s}Sf`] + push * 260) };
+    }
     if (part === "knee") return rig.aimLimb(p, "thigh", s, want);
     want.y = Math.max(want.y, rig.body.ankle * 0.9);
-    return rig.reachFoot(p, s, want);
+    return reachLeg(rig, p, s, want, this.locks, pole("knee", "thigh"));
   }
 
   // ---- Little pictures of each move ----
