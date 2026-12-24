@@ -15,58 +15,82 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+  --color-soft: var(--accent-soft);
+  --color-onaccent: var(--on-accent);
+  --color-strong: var(--line-strong);
   --font-display: "Fraunces", serif;
 }
 
 /* Fonts loaded via <link> in index.html (Manrope + Fraunces from Google Fonts) */
 
 :root {
-  /* Neutrals */
-  --paper: #ffffff;
-  --bg: #ffffff;
-  --ink: #1a1a1a;
-  --muted: #6b7280;
-  --line: #e5e7eb;
-  --line-strong: #d1d5db;
-  --panel: #f9fafb;
+  --paper: #fbf7ff;
+  --ink: #26123f;
+  --muted: #6b5685;
+  --line: #e4d6f5;
+  --line-strong: #b79bd9;
+  --panel: #ffffff;
 
-  /* Status */
   --success: #16a34a;
   --warning: #d97706;
   --danger: #dc2626;
 
-  /* Accent */
-  --accent: #2563eb;
+  --accent: #7a2fd6;
+  --accent-ink: #6a22c2;
+  --accent-soft: #f0e4ff;
+  --on-accent: #ffffff;
 
-  /* Fonts */
+  --radius: 1rem;
+
+  /* Game background (required by the brand-tokens check) */
+  --bg: #e9dcfb;
+
   font-family: "Manrope", system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #0f0f0f;
-  --bg: #0f0f0f;
-    --ink: #f5f5f5;
-    --muted: #9ca3af;
-    --line: #2d2d2d;
-    --line-strong: #404040;
-    --panel: #1a1a1a;
+/* The theme button in the topbar sets data-theme, and follows the device by default. */
+:root[data-theme="dark"] {
+    --paper: #160a2b;
+    --ink: #f7f0ff;
+    --muted: #b8a3d6;
+    --line: #3a2360;
+    --line-strong: #65458f;
+    --panel: #21113d;
 
     --success: #22c55e;
     --warning: #fbbf24;
-    --danger: #ef4444;
-  }
+    --danger: #f87171;
+
+    --accent: #8f4fee;
+    --accent-ink: #d3b0ff;
+    --accent-soft: #3a1f66;
+    --on-accent: #ffffff;
+
+    --bg: #2a1750;
 }
 
-html { height: 100%; overflow: hidden; }
+/* Games are fullscreen: no document scroll, no text selection */
+html {
+  height: 100%;
+  overflow: hidden;
+}
 
 body {
   margin: 0;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--paper);
   color: var(--ink);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: pan-x pan-y;
 }
 
-#root { height: 100%; overflow: hidden; }
+#root {
+  height: 100%;
+  overflow: hidden;
+}
 
 /* Mobile app frame: keep browser zoom and page overflow out of app gestures. */
 @layer base {
@@ -77,5 +101,76 @@ body {
     max-width: 100%;
     overflow-x: clip;
     touch-action: pan-x pan-y;
+  }
+}
+
+/* Side by side when there is more width than height. */
+@custom-variant wide (@media (min-aspect-ratio: 1/1));
+@custom-variant short (@media (max-height: 420px));
+@custom-variant max-wide (@media (max-aspect-ratio: 9999/10000));
+@custom-variant roomy (@media (min-width: 900px) and (min-height: 640px));
+
+/* Joint sliders: a 44px tall touch area around a slim track. */
+.joint-slider {
+  appearance: none;
+  width: 100%;
+  height: 2.75rem;
+  margin: 0;
+  background: transparent;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+.joint-slider::-webkit-slider-runnable-track {
+  height: 0.5rem;
+  border-radius: 1rem;
+  background: var(--line);
+}
+.joint-slider::-moz-range-track {
+  height: 0.5rem;
+  border-radius: 1rem;
+  background: var(--line);
+}
+.joint-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-top: -0.625rem;
+  border-radius: 50%;
+  border: 3px solid var(--panel);
+  background: var(--accent);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.3);
+}
+.joint-slider::-moz-range-thumb {
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  border: 3px solid var(--panel);
+  background: var(--accent);
+}
+.joint-slider:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+  border-radius: 0.75rem;
+}
+
+.no-bar {
+  scrollbar-width: none;
+}
+.no-bar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes pop-in {
+  from {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+}
+.pop-in {
+  animation: pop-in 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop-in {
+    animation: none;
   }
 }

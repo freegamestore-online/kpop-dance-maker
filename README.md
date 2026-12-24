@@ -1,14 +1,24 @@
-# template-game-3d
+# K-pop Dance Maker
 
-## Mobile viewport defaults
+Choreograph your own dance. Choose a female or male dancer, pose every joint, line the moves up in order, then watch the whole dance on stage with the beat.
 
-The app starts at device width with page zoom restricted by the viewport meta tag
-and `touch-action: pan-x pan-y` in `web/src/index.css`. The root clips horizontal
-page overflow; vertical scrolling and explicit inner scrollers remain available.
-Keep layouts responsive at 320px and put wide tables/carousels in their own scroll
-containers. Maps and game canvases can handle their own gestures.
+Free on [FreeGameStore](https://freegamestore.online). No ads, no sign-in. Dances are saved on your device.
 
-These defaults also apply when launched from the home screen. Browser or accessibility
-settings can override zoom restrictions. FGS compliance requires the viewport zoom
-restriction; provide game-level zoom controls for maps or images instead of removing
-it. Keep the app's text-size controls available.
+- Drag 17 joints with a finger or mouse, or use sliders for exact angles
+- 24 ready-made moves to start from
+- Each move lasts ½, 1, 2 or 4 beats, and arrives smooth, snappy or bouncy
+- Four made-up tracks, 70 to 170 BPM, all generated in the browser
+- Dance solo or as a crew of 3 or 5
+- Share a dance as a link, or save it as a video
+
+## Develop
+
+```
+pnpm install
+pnpm dev
+pnpm typecheck
+pnpm --filter ./web test
+pnpm build
+```
+
+The dancers and the music are original and made in code. MIT licence.

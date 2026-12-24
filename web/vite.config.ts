@@ -11,7 +11,7 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       workbox: {
-        globPatterns: ["**/*.{js,css,html,png,svg,ico,woff2,wasm,json}"],
+        globPatterns: ["**/*.{js,css,html,png,svg,ico,woff2,json}"],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         runtimeCaching: [
           {
@@ -34,28 +34,30 @@ export default defineConfig({
           },
         ],
       },
+      // `min_viewport_width` is a FreeGameStore compliance field, not a standard
+      // manifest member, so the type is widened to let it through.
       manifest: {
         name: "K-pop Dance Maker",
-        short_name: "K-pop Dance Maker",
-        description: "K-pop Dance Maker — free forever",
+        short_name: "Dance Maker",
+        description: "Choreograph your own K-pop dance and watch it on the beat. Free forever.",
         start_url: "/",
         display: "standalone",
-        background_color: "#ffffff",
-        theme_color: "#2563eb",
-        orientation: "landscape",
+        background_color: "#160a2b",
+        theme_color: "#7a2fd6",
+        orientation: "any",
+        min_viewport_width: 320,
         icons: [
-          { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
-          { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+          { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" },
+          { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
         ],
-      },
+      } as Record<string, unknown>,
     }),
   ],
   build: {
     rollupOptions: {
       output: {
-        advancedChunks: {
-          groups: [{ name: "three", test: /node_modules[\\/](three|@react-three)/ }],
-        },
+        manualChunks: (id: string) => (id.includes("node_modules/three") ? "three" : undefined),
       },
     },
   },
