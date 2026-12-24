@@ -50,9 +50,20 @@ export function blendPoses(a: Blend, b: Blend, t: number, out: Blend): Blend {
       n.rot.slerpQuaternions(l.rot, m.rot, soft);
     }
     // A foot that changes place takes a small step rather than sliding.
-    if (travel > 0.03) n.pos.y += Math.min(0.09, travel * 0.3) * Math.sin(Math.PI * soft);
+    if (travel > 0.03 && !slides(a, b, s)) n.pos.y += Math.min(0.09, travel * 0.3) * Math.sin(Math.PI * soft);
   }
   return out;
+}
+
+const ahead = (r: Quaternion) => new Vector3(0, 0, 1).applyQuaternion(r);
+
+/** A flat foot drawn straight back while the other is on its toes or in the air slides, as in a moonwalk. */
+function slides(from: Blend, to: Blend, s: Side): boolean {
+  const a = from.leg[s], o = from.leg[s === "L" ? "R" : "L"];
+  const way = to.leg[s].pos.clone().sub(a.pos).setY(0);
+  const toes = ahead(a.rot);
+  if (way.length() < 0.15 || a.pos.y > 0.16 || Math.abs(toes.y) > 0.2) return false;
+  return way.normalize().dot(toes) < -0.8 && (o.pos.y > 0.3 || ahead(o.rot).y < -0.6);
 }
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
