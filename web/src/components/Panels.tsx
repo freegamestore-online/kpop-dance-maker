@@ -55,7 +55,7 @@ export function PosePanel({ studio, pose, joint, locked, onJoint, onPose, onLock
   );
 }
 
-const STYLE_TEXT: Record<MoveStyle, string> = { smooth: "Smooth", snap: "Snap", bounce: "Bounce" };
+const STYLE_TEXT: Record<MoveStyle, string> = { smooth: "Smooth", snap: "Snap", bounce: "Bounce", hard: "Robot" };
 
 export function MovePanel({ move, index, count, onChange, onShift, onCopy, onDelete }: { move: Move; index: number; count: number; onChange: (m: Partial<Move>) => void; onShift: (d: 1 | -1) => void; onCopy: () => void; onDelete: () => void }) {
   return (

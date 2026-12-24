@@ -1,12 +1,12 @@
 import { DEFAULT_LOOK, HAIRS, type Look, OUTFITS, SKINS } from "./looks";
 import { clampKey, POSE_KEYS, type Pose, REST, roundPose } from "./pose";
 
-export type MoveStyle = "smooth" | "snap" | "bounce";
-export const STYLES: MoveStyle[] = ["smooth", "snap", "bounce"];
+export type MoveStyle = "smooth" | "snap" | "bounce" | "hard";
+export const STYLES: MoveStyle[] = ["smooth", "snap", "bounce", "hard"];
 export const BEATS = [0.5, 1, 2, 4] as const;
 export const MAX_MOVES = 96;
 /** How many backing tracks there are. The number is saved with a dance, so only ever add to the end of the list. */
-export const TRACK_COUNT = 10;
+export const TRACK_COUNT = 19;
 
 export interface Move {
   id: string;

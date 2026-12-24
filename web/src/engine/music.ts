@@ -86,6 +86,60 @@ export const TRACKS: Track[] = [
     root: 52, chords: [[0, 3, 7, 10], [0, 3, 7, 10], [-4, 0, 3, 7], [-2, 2, 5, 9]], bass: "x..x......x..x..", bassOct: -12, chordHits: "......x.......x.",
     lead: "0---2-3---0-----0---2-3---5-----7---5-3---2-----3---2-0---------", scale: [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19], wave: "square", pad: false,
   },
+  {
+    name: "Café Tango", note: "Sharp and dramatic", bpm: 116,
+    kick: "x...x...x...x.x.", snare: "..............x.", clap: "", hat: "", open: "",
+    root: 57, chords: [[0, 3, 7], [-7, -4, 0], [-5, -1, 2], [0, 3, 7]], bass: "x...x...x...x.x.", bassOct: -24, chordHits: "x...x...x...x...",
+    lead: "7---6-7-8-7-4---5---4-5-6-5-3---6---5-4-3-2-1---4-3-2-1-0-------", scale: [0, 2, 3, 5, 7, 8, 11, 12, 14, 15, 17, 19], wave: "sawtooth", pad: false,
+  },
+  {
+    name: "Barn Dance", note: "Country and polka", bpm: 114,
+    kick: "x...x...x...x...", snare: "..x...x...x...x.", clap: "", hat: "x.x.x.x.x.x.x.x.", open: "",
+    root: 55, chords: [[0, 4, 7], [5, 9, 12], [-5, -1, 2], [0, 4, 7]], bass: "x...x...x...x...", bassOct: -24, chordHits: "..x...x...x...x.",
+    lead: "4-5-7-5-4-2-4---5-6-7-6-5-3-5---6-7-8-7-6-4-6---7-6-5-4-2-1-0---", scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19], wave: "triangle", pad: false,
+  },
+  {
+    name: "Festival Drums", note: "Big drums for Bhangra and Bollywood", bpm: 108, swing: 0.2,
+    kick: "x..x..x.x..x..x.", snare: "..x..x....x..x..", clap: "....x.......x...", hat: "x.xxx.xxx.xxx.xx", open: "",
+    root: 50, chords: [[0, 7, 12], [0, 7, 12], [-2, 5, 10], [0, 7, 12]], bass: "x..x..x.x..x..x.", bassOct: -12, chordHits: "x.......x.......",
+    lead: "4-4-5-4-2-4-----5-5-6-5-4-5-----7-7-6-5-4-2-4---5-4-2-1-0-------", scale: [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19], wave: "sawtooth", pad: false,
+  },
+  {
+    name: "Night Club", note: "House beat with bright stabs", bpm: 124,
+    kick: "x...x...x...x...", snare: "", clap: "....x.......x...", hat: "..x...x...x...x.", open: "..x...x...x...x.",
+    root: 53, chords: [[0, 3, 7, 10], [0, 3, 7, 10], [-4, 0, 3, 7], [-2, 2, 5, 9]], bass: "..x...x...x..xx.", bassOct: -24, chordHits: "x..x..x...x..x..",
+    lead: "0---4---3---2---0---4---5---4---5---7---5---4---4---3---1---2---", scale: [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19], wave: "square", pad: false,
+  },
+  {
+    name: "Carnival", note: "Samba drums and whistles", bpm: 100,
+    kick: "x..xx..xx..xx..x", snare: "x.xx.x.xx.xx.x.x", clap: "", hat: "xxxxxxxxxxxxxxxx", open: "",
+    root: 57, chords: [[0, 4, 7, 11], [2, 5, 9, 12], [-5, -1, 2, 5], [0, 4, 7, 9]], bass: "x..xx..xx..xx..x", bassOct: -24, chordHits: "x.x..x.x.x..x.x.",
+    lead: "4-4-.5.6-4-2----5-5-.6.7-5-3----6-6-.7.8-6-4----7-.6.5-4-2------", scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19], wave: "square", pad: false,
+  },
+  {
+    name: "Green Hills Reel", note: "Quick Irish fiddle", bpm: 112,
+    kick: "x...x...x...x...", snare: "", clap: "", hat: "x.x.x.x.x.x.x.x.", open: "",
+    root: 50, chords: [[0, 4, 7], [-3, 0, 4], [-5, -1, 2], [0, 4, 7]], bass: "x...x...x...x...", bassOct: -12, chordHits: "x...x...x...x...",
+    lead: "7575467879786542656546786546543146424565787654246765432124321070", scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19], wave: "triangle", pad: false,
+  },
+  {
+    name: "Taverna", note: "Bright strings, slow or fast", bpm: 116,
+    kick: "x.....x.x.....x.", snare: "....x.......x...", clap: "", hat: "x.x.x.x.x.x.x.x.", open: "",
+    root: 50, chords: [[0, 4, 7], [0, 4, 7], [-5, -1, 2], [0, 4, 7]], bass: "x...x...x...x...", bassOct: -24, chordHits: "..x...x...x...x.",
+    lead: "4-4-5-4-3-4-5---6-6-7-6-5-4-5---7-7-8-7-6-5-6---5-4-3-2-1-0-----", scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19], wave: "triangle", pad: false,
+  },
+  {
+    name: "Island Breeze", note: "Soft and swaying", bpm: 92, swing: 0.3,
+    kick: "x.......x.......", snare: "", clap: "", hat: "x..x..x.x..x..x.", open: "",
+    root: 53, chords: [[0, 4, 7, 9], [5, 9, 12, 16], [-5, -1, 2, 5], [0, 4, 7, 9]], bass: "x.....x.x.....x.", bassOct: -24, chordHits: "x..x..x.x..x..x.",
+    lead: "4-----5-7-----5-6-----5-4-------3-----4-5-----3-2-----1-0-------", scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19], wave: "sine", pad: true,
+  },
+  {
+    name: "Slow Moon", note: "A ballad for slow dances", bpm: 80,
+    kick: "x.......x.......", snare: "", clap: "........x.......", hat: "x...x...x...x...", open: "",
+    root: 57, chords: [[0, 4, 7, 11], [-3, 0, 4, 7], [5, 9, 12, 16], [-5, -1, 2, 5]], bass: "x.......x.....x.", bassOct: -24, chordHits: "x.....x...x.....",
+    lead: "4-------7---6---5-------4---2---5-------8---7---6-----5-4-------", scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19], wave: "sine", pad: true,
+  },
 ];
 
 /** Beats in one bar, so that songs can start at a sensible place. */

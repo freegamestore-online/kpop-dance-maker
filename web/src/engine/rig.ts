@@ -37,7 +37,7 @@ export interface Blend {
   x: number; z: number; turn: number; jump: number; y: number;
   hips: Quaternion; spine: Quaternion; chest: Quaternion; neck: Quaternion; head: Quaternion;
   arm: Record<Side, { q: Quaternion; raise: number; shrug: number; fwd: number; elbow: number; fore: number; wrist: number; wristSide: number; hand: number[] }>;
-  leg: Record<Side, { q: Quaternion; knee: number; ankle: number; foot: number; footTurn: number; toe: number; pos: Vector3; rot: Quaternion }>;
+  leg: Record<Side, { q: Quaternion; knee: number; ankle: number; foot: number; footTurn: number; toe: number; pos: Vector3; rot: Quaternion; /** Standing on this foot, so the hips come down if the leg cannot reach. */ down?: boolean }>;
 }
 
 /** Shortest swing of a hanging limb towards a direction, then a twist about its own length. */
@@ -282,6 +282,18 @@ export class Rig {
 
   /** Put both legs exactly on `f.leg[s].pos/rot` by bending hips and knees. */
   plantFeet(f: Blend): void {
+    const reach = (this.body.thigh + this.body.shin) * 0.997;
+    let low = 0;
+    for (const s of SIDES) {
+      if (!f.leg[s].down) continue;
+      const hip = this.world(`thigh${s}`), at = f.leg[s].pos;
+      const flat = Math.hypot(hip.x - at.x, hip.z - at.z);
+      low = Math.max(low, hip.y - at.y - Math.sqrt(Math.max(0.09, reach * reach - flat * flat)));
+    }
+    if (low > 0) {
+      this.b("hips").position.y -= Math.min(low, 0.16);
+      this.root.updateMatrixWorld(true);
+    }
     for (const s of SIDES) this.placeFoot(s, f.leg[s].pos, f.leg[s].rot);
     this.root.updateMatrixWorld(true);
   }

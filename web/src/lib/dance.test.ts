@@ -65,7 +65,7 @@ describe("library", () => {
     const names = new Set(presets("f").map((p) => p.name));
     expect(names.size).toBe(presets("f").length);
     for (const r of all) {
-      for (const s of r.steps.split(" / ")) expect(names, `${r.name}: ${s}`).toContain(s.replace(/^</, "").replace(/ [\d.]+[spb](@-?\d+)?$/, ""));
+      for (const s of r.steps.split(" / ")) expect(names, `${r.name}: ${s}`).toContain(s.replace(/^</, "").replace(/ [\d.]+[spbh](@-?\d+)?$/, ""));
       const moves = readSteps("m", r.steps);
       expect(moves.length, r.name).toBeLessThanOrEqual(MAX_MOVES);
       const beats = totalBeats(moves), bar = (TRACKS[r.track]!.bar ?? 16) / 4;
