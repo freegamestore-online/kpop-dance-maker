@@ -13,7 +13,7 @@ import { PreviewBar } from "./PreviewBar";
 import { DancesSheet, LinkSheet, VideoSheet } from "./Sheets";
 import { ShowBar } from "./ShowBar";
 import { Timeline } from "./Timeline";
-import { StageButton } from "./ui";
+import { Icon, StageButton } from "./ui";
 
 type Tab = "pose" | "move" | "look" | "music";
 const TABS: { id: Tab; text: string }[] = [{ id: "pose", text: "Pose" }, { id: "move", text: "Move" }, { id: "look", text: "Look" }, { id: "music", text: "Music" }];
@@ -61,6 +61,7 @@ export function Game() {
   const [mode, setMode] = useState<Mode>(start.doc ? "edit" : "pick");
   const [tab, setTab] = useState<Tab>("pose");
   const [joint, setJoint] = useState<JointId>("Rhand");
+  const [locks, setLocks] = useState<JointId[]>([]);
   const [view, setView] = useState<View>("front");
   const [studio, setStudio] = useState<Studio | null>(null);
   const [broken, setBroken] = useState(false);
@@ -101,14 +102,14 @@ export function Game() {
     setDoc(next);
   }, []);
 
-  /** Quick changes with the same tag, such as one slider drag, undo as one step. */
+  /** Quick changes with the same tag, such as one slider drag, undo as one step, and so does a whole drag on stage. */
   const change = useCallback((make: (d: Doc) => Doc, tag = "") => {
     const cur = live.current.doc;
     if (!cur) return;
     const next = make(cur);
     if (next === cur) return;
     const now = Date.now();
-    const same = tag !== "" && tag === lastTag.current.tag && now - lastTag.current.at < 900;
+    const same = tag !== "" && tag === lastTag.current.tag && (dragging.current || now - lastTag.current.at < 900);
     if (!same) {
       undo.current.push(cur);
       if (undo.current.length > 80) undo.current.shift();
@@ -148,12 +149,15 @@ export function Game() {
     try {
       s = new Studio(c, h, m, {
         pose: (p, done) => {
-          dragging.current = !done;
+          dragging.current = true;
           setPose(p, "drag");
+          dragging.current = !done;
           if (done) lastTag.current = { tag: "", at: 0 };
         },
         select: (j) => { setJoint(j); setTab("pose"); },
         pick: (t) => begin(newDance(t, "My dance")),
+        locks: setLocks,
+        note: setToast,
         cue: (index, count) => setCue({ index, count }),
         ended: () => {
           setPlaying(false);
@@ -559,9 +563,14 @@ export function Game() {
                 <StageButton icon="eye" label={VIEW_TEXT[view]} hint={`Seen from the ${view}. Tap to turn`} onClick={() => { const v = VIEWS[(VIEWS.indexOf(view) + 1) % 3] ?? "front"; setView(v); studio?.setView(v); }} />
                 <StageButton icon="play" label="Play" hint="Play the whole dance" tone="main" onClick={watch} />
               </div>
+              {locks.length > 0 && (
+                <button type="button" onClick={() => studio?.unlockAll()} className="absolute bottom-1.5 left-1.5 flex h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-[#1668e3] px-3 text-xs font-bold text-white shadow-sm active:scale-95">
+                  <Icon name="unlock" />{locks.length === 1 ? "Unlock" : `Unlock all ${locks.length}`}
+                </button>
+              )}
               {doc.dance.moves.length === 1 && !toast && (
                 <p className="pointer-events-none absolute left-1/2 top-1.5 w-max max-w-[calc(100%-8.5rem)] -translate-x-1/2 rounded-lg bg-panel px-3 py-1 text-center text-xs font-bold text-ink shadow-sm">
-                  {samePose(pose, REST) ? "Drag a dot to pose, or pick from the Library" : "Now press Add"}
+                  {samePose(pose, REST) ? "Drag a dot or a ring, or pick from the Library" : "Now press Add"}
                 </p>
               )}
             </>
@@ -571,7 +580,7 @@ export function Game() {
             <div key={cue.count} aria-hidden="true" className="pop-in pointer-events-none absolute left-1/2 top-6 -ml-10 flex size-20 items-center justify-center rounded-full bg-accent text-5xl font-extrabold text-onaccent shadow-lg">{cue.count + 4}</div>
           )}
           {recording && <div className="absolute left-2 top-2 rounded-lg bg-danger px-2 py-1 text-xs font-extrabold text-white">Recording</div>}
-          {toast && <div role="status" className="pointer-events-none absolute bottom-1.5 left-1/2 w-max max-w-[92%] -translate-x-1/2 rounded-xl border border-line bg-panel px-4 py-2 text-center text-sm font-bold text-ink shadow-md">{toast}</div>}
+          {toast && <div role="status" className={`pointer-events-none absolute ${locks.length ? "bottom-15" : "bottom-1.5"} left-1/2 w-max max-w-[92%] -translate-x-1/2 rounded-xl border border-line bg-panel px-4 py-2 text-center text-sm font-bold text-ink shadow-md`}>{toast}</div>}
           {broken && (
             <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-ink">
               <p>This game draws its dancers in 3D, and this browser has 3D turned off. Try another browser, or turn on hardware acceleration in its settings.</p>
@@ -605,7 +614,7 @@ export function Game() {
             ))}
           </div>
           <div role="tabpanel" className="h-43 shrink-0 px-2.5 py-1.5">
-            {tab === "pose" && <PosePanel studio={studio} pose={pose} joint={joint} onJoint={setJoint} onPose={setPose} />}
+            {tab === "pose" && <PosePanel studio={studio} pose={pose} joint={joint} locked={locks.includes(joint)} onLock={() => studio?.toggleLock(joint)} onJoint={setJoint} onPose={setPose} />}
             {tab === "move" && (
               <MovePanel move={move} index={doc.at} count={doc.dance.moves.length} onCopy={() => insert({ ...makeMove({ ...pose }, move.beats, move.style) })} onDelete={remove} onShift={(d) => reorder(doc.at, doc.at + d)}
                 onChange={(v) => change((d) => ({ ...d, dance: { ...d.dance, moves: d.dance.moves.map((m, i) => (i === d.at ? { ...m, ...v } : m)) } }))} />
