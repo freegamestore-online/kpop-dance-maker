@@ -20,6 +20,10 @@ interface Track {
   scale: number[];
   wave: OscillatorType;
   pad: boolean;
+  /** Steps in a bar when it is not 16. A waltz has 12. */
+  bar?: number;
+  /** How late the off-beats come, in steps. */
+  swing?: number;
 }
 
 export const TRACKS: Track[] = [
@@ -46,10 +50,49 @@ export const TRACKS: Track[] = [
     kick: "x...x...x...x...", snare: "", clap: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", open: "",
     root: 57, chords: [], bass: "", bassOct: -24, chordHits: "", lead: "", scale: [], wave: "sine", pad: false,
   },
+  {
+    name: "Swing Club", note: "Hot jazz for the Charleston", bpm: 128, swing: 0.6,
+    kick: "x...x...x...x...", snare: "", clap: "....x.......x...", hat: "x...x.x.x...x.x.", open: "",
+    root: 55, chords: [[0, 4, 7, 9], [-3, 1, 4, 7], [-10, -7, -3, 0], [-5, -1, 2, 5]], bass: "x...x...x...x...", bassOct: -12, chordHits: "....x.......x.x.",
+    lead: "4-5-4---2-4-6-7-9---7-6-5-------3-5-7---8-7-5-3-4---1-3-4-------", scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19], wave: "square", pad: false,
+  },
+  {
+    name: "Paper Moon Waltz", note: "Three beats to the bar", bpm: 96, bar: 12,
+    kick: "x...........", snare: "", clap: "", hat: "....x...x...", open: "",
+    root: 53, chords: [[0, 4, 7], [-3, 0, 4], [-10, -7, -3], [-5, -1, 2, 5]], bass: "x...........", bassOct: -12, chordHits: "....x...x...",
+    lead: "4-------6---7-----6-5---5-------3---4-----3-1---", scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19], wave: "triangle", pad: true,
+  },
+  {
+    name: "Latin Nights", note: "Warm and rolling, for the cha-cha", bpm: 116,
+    kick: "x...x...x...x...", snare: "", clap: "..x...x.......xx", hat: "x.xxx.xxx.xxx.xx", open: "",
+    root: 57, chords: [[0, 3, 7, 10], [-7, -4, 0, 3], [-5, -1, 2, 5], [0, 3, 7]], bass: "x..x..x.x..x..x.", bassOct: -24, chordHits: "x..x..x...x.x...",
+    lead: "4---4-5-4-3-2---3---3-4-3-2-1---6---6-7-6-4-3-1-2---0---2-------", scale: [0, 2, 3, 5, 7, 8, 11, 12, 14, 15, 17, 19], wave: "square", pad: false,
+  },
+  {
+    name: "Sock Hop", note: "Sixties rock and roll", bpm: 152, swing: 0.25,
+    kick: "x...x.x.x...x...", snare: "....x.......x...", clap: "....x.......x.x.", hat: "x.x.x.x.x.x.x.x.", open: "",
+    root: 52, chords: [[0, 4, 7, 9], [5, 9, 12, 14], [0, 4, 7, 10], [7, 11, 14, 17]], bass: "x.x.x.x.x.x.x.x.", bassOct: -12, chordHits: "..x...x...x...x.",
+    lead: "4-4-6---5-4-2---5-5-7---6-5-3---4-4-6---5-4-2-0-1---3---4-------", scale: [0, 2, 4, 5, 7, 9, 10, 12, 14, 16, 17, 19], wave: "sawtooth", pad: false,
+  },
+  {
+    name: "Cabaret Gallop", note: "Fast and cheeky, for high kicks", bpm: 156,
+    kick: "x...x...x...x...", snare: "..x...x...x...x.", clap: "", hat: "x.x.x.x.x.x.x.x.", open: "",
+    root: 55, chords: [[0, 4, 7], [-5, -1, 2, 5], [-7, -3, 0], [-5, -1, 2, 5]], bass: "x...x...x...x...", bassOct: -12, chordHits: "..x...x...x...x.",
+    lead: "7-6-7-4-2-4-7---8-7-8-6-4-6-8---9-8-7-5-3-5-7-9-8-6-4-6-7-------", scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19], wave: "square", pad: false,
+  },
+  {
+    name: "Block Party", note: "Old-school hip-hop break", bpm: 104,
+    kick: "x.x.......x..x..", snare: "....x.......x...", clap: "", hat: "x.x.x.x.x.x.x.xx", open: "......x.........",
+    root: 52, chords: [[0, 3, 7, 10], [0, 3, 7, 10], [-4, 0, 3, 7], [-2, 2, 5, 9]], bass: "x..x......x..x..", bassOct: -12, chordHits: "......x.......x.",
+    lead: "0---2-3---0-----0---2-3---5-----7---5-3---2-----3---2-0---------", scale: [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19], wave: "square", pad: false,
+  },
 ];
 
+/** Beats in one bar, so that songs can start at a sensible place. */
+export const beatsPerBar = (track: number) => (TRACKS[track]?.bar ?? 16) / 4;
+
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
-const on = (row: Row, i: number) => row[i % 16] === "x";
+const on = (row: Row, i: number) => row[i] === "x";
 
 export class Music {
   private ctx: AudioContext | null = null;
@@ -195,25 +238,27 @@ export class Music {
       return;
     }
     const k = TRACKS[this.track] ?? (TRACKS[0] as Track);
-    const i = ((n % 16) + 16) % 16;
-    const bar = Math.floor(n / 16);
+    const size = k.bar ?? 16;
+    const i = ((n % size) + size) % size;
+    const bar = Math.floor(n / size);
+    if (i % 4 === 2) t += (k.swing ?? 0) * len;
     const section = ((bar % 8) + 8) % 8;
     const full = section >= 4 || !k.lead;
     const lastBar = section === 3 || section === 7;
-    if (on(k.kick, i) && !(section === 3 && i >= 12)) this.kick(t);
+    if (on(k.kick, i) && !(section === 3 && i >= 12 && size === 16)) this.kick(t);
     if (k.snare && on(k.snare, i)) this.snare(t);
     if (k.clap && on(k.clap, i)) this.clap(t);
     if (on(k.hat, i)) this.hat(t, 0.035, i % 4 === 2 ? 0.2 : 0.13);
     if (k.open && on(k.open, i) && full) this.hat(t, 0.16, 0.12);
-    if (lastBar && i >= 12) this.snare(t, 0.2 + (i - 12) * 0.1);
+    if (lastBar && i >= 12) this.snare(t, 0.2 + (i - 12) * 0.1); // a waltz bar is too short to get here
     if (section === 4 && i === 0) this.crash(t);
     const chord = k.chords[((bar % 4) + 4) % 4];
     if (!chord) return;
     if (on(k.bass, i)) this.bass(t, hz(k.root + (chord[0] as number) + k.bassOct + (k.name === "Retro Lights" && i % 4 === 2 ? 12 : 0)), len * (k.pad ? 2.4 : 1.7));
     if (on(k.chordHits, i)) for (const c of chord) this.chord(t, hz(k.root + c + 12), k.pad ? (k.chordHits === "x..............." ? len * 15 : len * 2.5) : len * 1.6, k.pad ? 0.045 : 0.06);
-    const at = ((n % 64) + 64) % 64;
+    const at = ((n % (size * 4)) + size * 4) % (size * 4);
     const ch = k.lead[at];
-    if (ch && ch !== "-" && ch !== "." && (full || at >= 48)) {
+    if (ch && ch !== "-" && ch !== "." && (full || at >= size * 3)) {
       const note = k.scale[parseInt(ch, 16)];
       if (note !== undefined) this.lead(t, hz(k.root + 12 + note), len * 1.8, k.wave);
     }

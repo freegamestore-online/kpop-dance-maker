@@ -4,7 +4,9 @@ import { clampKey, POSE_KEYS, type Pose, REST, roundPose } from "./pose";
 export type MoveStyle = "smooth" | "snap" | "bounce";
 export const STYLES: MoveStyle[] = ["smooth", "snap", "bounce"];
 export const BEATS = [0.5, 1, 2, 4] as const;
-export const MAX_MOVES = 64;
+export const MAX_MOVES = 96;
+/** How many backing tracks there are. The number is saved with a dance, so only ever add to the end of the list. */
+export const TRACK_COUNT = 10;
 
 export interface Move {
   id: string;
@@ -66,7 +68,7 @@ export function decodeDance(code: string): Dance | null {
       dancer,
       look: { skin: pick(skin, SKINS.length), hair: pick(hair, HAIRS.length), outfit: pick(outfit, OUTFITS.length) },
       bpm: Math.max(70, Math.min(170, Number(bpm) || 116)),
-      track: pick(track, 4),
+      track: pick(track, TRACK_COUNT),
       crew: c === 3 || c === 5 ? c : 1,
       moves: moves.slice(0, MAX_MOVES).map((m) => {
         const pose = { ...REST };
