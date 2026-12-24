@@ -35,9 +35,9 @@ export default defineConfig({
         ],
       },
       manifest: {
-        name: "APPNAME",
-        short_name: "APPNAME",
-        description: "APPNAME — free forever",
+        name: "K-pop Dance Maker",
+        short_name: "K-pop Dance Maker",
+        description: "K-pop Dance Maker — free forever",
         start_url: "/",
         display: "standalone",
         background_color: "#ffffff",

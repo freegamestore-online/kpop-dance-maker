@@ -36,6 +36,6 @@ describe("App", () => {
     });
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByRole("button", { name: /play again/i })).toBeTruthy();
-    expect(Number(localStorage.getItem("APPNAME-highscore"))).toBe(2);
+    expect(Number(localStorage.getItem("K-pop Dance Maker-highscore"))).toBe(2);
   });
 });

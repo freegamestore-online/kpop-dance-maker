@@ -1,13 +1,13 @@
 {
-  "name": "APPNAME",
+  "name": "kpop-dance-maker",
   "private": true,
   "packageManager": "pnpm@10.30.3",
   "engines": { "node": ">=22" },
   "pnpm": { "onlyBuiltDependencies": ["esbuild"] },
   "scripts": {
-    "dev": "pnpm --filter @APPNAME/web dev",
-    "build": "pnpm --filter @APPNAME/web build",
-    "preview": "pnpm --filter @APPNAME/web preview",
-    "typecheck": "pnpm --filter @APPNAME/web exec tsc -b"
+    "dev": "pnpm --filter @kpop-dance-maker/web dev",
+    "build": "pnpm --filter @kpop-dance-maker/web build",
+    "preview": "pnpm --filter @kpop-dance-maker/web preview",
+    "typecheck": "pnpm --filter @kpop-dance-maker/web exec tsc -b"
   }
 }

@@ -32,7 +32,7 @@ export default function App() {
   const [timeLeft, setTimeLeft] = useState(ROUND_SECONDS);
   // Bumping `round` remounts <Game> so each play starts from a clean state.
   const [round, setRound] = useState(0);
-  const [highScore, setHighScore] = useHighScore("APPNAME-highscore");
+  const [highScore, setHighScore] = useHighScore("K-pop Dance Maker-highscore");
   const [newBest, setNewBest] = useState(false);
   const [pops, setPops] = useState<{ id: number; points: number }[]>([]);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -73,10 +73,10 @@ export default function App() {
 
   if (phase === "menu") {
     return (
-      <GameShell topbar={<GameTopbar title="APPNAME" score={0} />}>
+      <GameShell topbar={<GameTopbar title="K-pop Dance Maker" score={0} />}>
         <GameAuth />
         <StartScreen
-          title="APPNAME"
+          title="K-pop Dance Maker"
           tagline="Grab the orbs before time runs out."
           howToPlay={HOW_TO_PLAY}
           onPlay={start}
@@ -89,7 +89,7 @@ export default function App() {
     <GameShell
       topbar={
         <GameTopbar
-          title="APPNAME"
+          title="K-pop Dance Maker"
           stats={[
             { label: "Score", value: score, accent: true },
             { label: "Time", value: `${timeLeft}s` },
