@@ -37,6 +37,14 @@ describe("dances", () => {
       expect(back?.moves.map((m) => [m.pose, m.beats, m.style])).toEqual(d.moves.map((m) => [m.pose, m.beats, m.style]));
     }
   });
+  it("keeps every joint movement in a share link", () => {
+    const pose = { ...REST };
+    for (const k of POSE_KEYS) pose[k] = limits(k)[1];
+    const low = { ...REST };
+    for (const k of POSE_KEYS) low[k] = limits(k)[0];
+    const d = { ...newDance("f", "All of it"), moves: [makeMove(pose), makeMove(low), makeMove({ ...REST })] };
+    expect(decodeDance(encodeDance(d))?.moves.map((m) => m.pose)).toEqual([pose, low, REST]);
+  });
   it("turns broken links away", () => {
     for (const s of ["", "x", "1.f~a", "9.f.0.0.0.0.0.1~a~00", "1.f~%E0%A4%A~00"]) expect(decodeDance(s)).toBeNull();
   });
@@ -85,17 +93,20 @@ describe("library", () => {
   });
 });
 
+/** Movements added later count as zero in an older dance. */
+const NOTHING = Object.fromEntries(POSE_KEYS.map((k) => [k, 0]));
+
 describe("dances made with the first version", () => {
   it("still open from this device", () => {
     localStorage.setItem("kpop-dance-maker:v1", JSON.stringify(oldSave.save));
     const s = load();
-    expect(s.dances).toEqual(oldSave.save.dances);
+    expect(s.dances).toEqual(oldSave.save.dances.map((d) => ({ ...d, moves: d.moves.map((m) => ({ ...m, pose: { ...NOTHING, ...m.pose } })) })));
     expect(s.current).toBe(oldSave.save.current);
     localStorage.clear();
   });
   it("still open from a link", () => {
     const d = decodeDance(oldSave.link);
     expect(d?.name).toBe("My first dance");
-    expect(d?.moves.map((m) => [m.pose, m.beats, m.style])).toEqual(oldSave.save.dances[0]!.moves.map((m) => [m.pose, m.beats, m.style]));
+    expect(d?.moves.map((m) => [m.pose, m.beats, m.style])).toEqual(oldSave.save.dances[0]!.moves.map((m) => [{ ...NOTHING, ...m.pose }, m.beats, m.style]));
   });
 });

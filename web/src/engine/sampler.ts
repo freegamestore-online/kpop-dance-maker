@@ -19,6 +19,7 @@ export function blendPoses(a: Blend, b: Blend, t: number, out: Blend): Blend {
   out.hips.slerpQuaternions(a.hips, b.hips, t);
   out.spine.slerpQuaternions(a.spine, b.spine, t);
   out.chest.slerpQuaternions(a.chest, b.chest, t);
+  out.neck.slerpQuaternions(a.neck, b.neck, t);
   out.head.slerpQuaternions(a.head, b.head, t);
   const spin = Math.abs(b.turn - from) > 40;
   for (const s of ["L", "R"] as Side[]) {
@@ -26,6 +27,7 @@ export function blendPoses(a: Blend, b: Blend, t: number, out: Blend): Blend {
     o.q.slerpQuaternions(p.q, q.q, t);
     o.raise = lerp(p.raise, q.raise, soft);
     o.shrug = lerp(p.shrug, q.shrug, soft);
+    o.fwd = lerp(p.fwd, q.fwd, soft);
     o.elbow = MathUtils.clamp(lerp(p.elbow, q.elbow, t), 0, 152);
     o.fore = lerp(p.fore, q.fore, t);
     o.wrist = lerp(p.wrist, q.wrist, t);
@@ -37,6 +39,8 @@ export function blendPoses(a: Blend, b: Blend, t: number, out: Blend): Blend {
     n.knee = lerp(l.knee, m.knee, soft);
     n.ankle = lerp(l.ankle, m.ankle, soft);
     n.foot = lerp(l.foot, m.foot, soft);
+    n.footTurn = lerp(l.footTurn, m.footTurn, soft);
+    n.toe = lerp(l.toe, m.toe, soft);
     let travel = l.pos.distanceTo(m.pos);
     if (spin) {
       // Feet circle with the body instead of cutting straight across it.
@@ -139,5 +143,5 @@ export function groove(f: Blend, beat: number, amount: number): void {
 export function copyBlend(f: Blend): Blend {
   const arm = (s: Side) => ({ ...f.arm[s], q: f.arm[s].q.clone(), hand: [...f.arm[s].hand] });
   const leg = (s: Side) => ({ ...f.leg[s], q: f.leg[s].q.clone(), pos: f.leg[s].pos.clone(), rot: f.leg[s].rot.clone() });
-  return { ...f, hips: f.hips.clone(), spine: f.spine.clone(), chest: f.chest.clone(), head: f.head.clone(), arm: { L: arm("L"), R: arm("R") }, leg: { L: leg("L"), R: leg("R") } };
+  return { ...f, hips: f.hips.clone(), spine: f.spine.clone(), chest: f.chest.clone(), neck: f.neck.clone(), head: f.head.clone(), arm: { L: arm("L"), R: arm("R") }, leg: { L: leg("L"), R: leg("R") } };
 }

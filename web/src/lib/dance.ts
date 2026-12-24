@@ -40,6 +40,8 @@ const enc = (v: number) => {
   const n = Math.max(0, Math.min(4095, Math.round(v) + 2048));
   return (CHARS[n >> 6] as string) + (CHARS[n & 63] as string);
 };
+/** One character names a joint movement. The four at the end came later, when there were more than 64 of them. */
+const KEY_CHARS = `${CHARS}!$=:`;
 const REST_NUM = POSE_KEYS.map((k) => REST[k]);
 
 /** Only the joints that differ from standing are written, as index and value. */
@@ -48,7 +50,7 @@ export function encodeDance(d: Dance): string {
   const moves = d.moves.map((m) => {
     let s = `${CHARS[STYLES.indexOf(m.style)]}${CHARS[Math.round(m.beats * 2)]}`;
     POSE_KEYS.forEach((k, i) => {
-      if (Math.round(m.pose[k]) !== REST_NUM[i]) s += CHARS[i] + enc(m.pose[k]);
+      if (Math.round(m.pose[k]) !== REST_NUM[i]) s += KEY_CHARS[i] + enc(m.pose[k]);
     });
     return s;
   });
@@ -73,7 +75,7 @@ export function decodeDance(code: string): Dance | null {
       moves: moves.slice(0, MAX_MOVES).map((m) => {
         const pose = { ...REST };
         for (let i = 2; i + 2 < m.length; i += 3) {
-          const k = POSE_KEYS[CHARS.indexOf(m[i] as string)];
+          const k = POSE_KEYS[KEY_CHARS.indexOf(m[i] as string)];
           const hi = CHARS.indexOf(m[i + 1] as string), lo = CHARS.indexOf(m[i + 2] as string);
           if (k && hi >= 0 && lo >= 0) pose[k] = clampKey(k, hi * 64 + lo - 2048);
         }

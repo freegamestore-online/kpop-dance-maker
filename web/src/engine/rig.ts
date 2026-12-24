@@ -1,5 +1,5 @@
 import { Bone, Euler, MathUtils, Matrix4, Object3D, Quaternion, Vector3 } from "three";
-import { clampKey, type Pose, type PoseKey, type Side } from "../lib/pose";
+import { clampKey, FINGER_KEYS, type Pose, type PoseKey, type Side } from "../lib/pose";
 
 export type BodyType = "f" | "m";
 
@@ -35,9 +35,9 @@ const HAND_SHAPES: number[][] = [
 /** Everything a frame needs, in a form that blends cleanly between two moves. */
 export interface Blend {
   x: number; z: number; turn: number; jump: number; y: number;
-  hips: Quaternion; spine: Quaternion; chest: Quaternion; head: Quaternion;
-  arm: Record<Side, { q: Quaternion; raise: number; shrug: number; elbow: number; fore: number; wrist: number; wristSide: number; hand: number[] }>;
-  leg: Record<Side, { q: Quaternion; knee: number; ankle: number; foot: number; pos: Vector3; rot: Quaternion }>;
+  hips: Quaternion; spine: Quaternion; chest: Quaternion; neck: Quaternion; head: Quaternion;
+  arm: Record<Side, { q: Quaternion; raise: number; shrug: number; fwd: number; elbow: number; fore: number; wrist: number; wristSide: number; hand: number[] }>;
+  leg: Record<Side, { q: Quaternion; knee: number; ankle: number; foot: number; footTurn: number; toe: number; pos: Vector3; rot: Quaternion }>;
 }
 
 /** Shortest swing of a hanging limb towards a direction, then a twist about its own length. */
@@ -56,11 +56,11 @@ export function limbAngles(s: Side, q: Quaternion, prevDir: number): { dir: numb
   const v = new Vector3(0, -1, 0).applyQuaternion(q.clone().multiply(twistQ.clone().invert()));
   const raise = Math.acos(MathUtils.clamp(-v.y, -1, 1)) * R2D;
   let dir = Math.hypot(v.x, v.z) < 0.02 ? prevDir : Math.atan2(v.z, v.x * sgn(s)) * R2D;
-  if (dir < -90 && prevDir > 60) dir += 360;
+  if (dir < -120 && prevDir > 60) dir += 360;
   return { dir, raise, twist: twist * sgn(s) };
 }
 
-function torsoQuat(p: number, s: number, t: number): Quaternion {
+export function torsoQuat(p: number, s: number, t: number): Quaternion {
   return new Quaternion().setFromEuler(new Euler(p * D2R, t * D2R, -s * D2R, "YXZ"));
 }
 export function torsoAngles(q: Quaternion): { p: number; s: number; t: number } {
@@ -102,11 +102,26 @@ export const boneIndex = (n: string) => BONE_NAMES.indexOf(n);
 
 const tmpV = new Vector3();
 
+/** How far each finger is curled: the hand shape, plus what was changed by hand. */
+const FINGER_RANGE: [number, number][] = [[-20, 100], [-20, 100], [-20, 100], [-25, 60], [-8, 16]];
+export function fingerCurl(p: Pose, s: Side, i: number): number {
+  const shape = HAND_SHAPES[p[`${s}Ha`]] ?? (HAND_SHAPES[0] as number[]);
+  const [lo, hi] = FINGER_RANGE[i] as [number, number];
+  return MathUtils.clamp((shape[i] as number) + p[`${s}${FINGER_KEYS[i] as (typeof FINGER_KEYS)[number]}`], lo, hi);
+}
+export const fingerRange = (i: number): [number, number] => FINGER_RANGE[i] as [number, number];
+export function setFinger(p: Pose, s: Side, i: number, curl: number): Pose {
+  const shape = HAND_SHAPES[p[`${s}Ha`]] ?? (HAND_SHAPES[0] as number[]);
+  const [lo, hi] = fingerRange(i);
+  return { ...p, [`${s}${FINGER_KEYS[i]}`]: MathUtils.clamp(curl, lo, hi) - (shape[i] as number) };
+}
+
 export class Rig {
   readonly body: Proportions;
   readonly bones: Record<string, Bone> = {};
   readonly list: Bone[];
   readonly root: Bone;
+  private readonly toes: Record<Side, number> = { L: 0, R: 0 };
 
   constructor(readonly type: BodyType) {
     const b = (this.body = BODY[type]);
@@ -169,18 +184,19 @@ export class Rig {
   prepare(p: Pose): Blend {
     const arm = (s: Side) => ({
       q: limbQuat(s, p[`${s}Ad`], p[`${s}Ar`], p[`${s}At`]),
-      raise: p[`${s}Ar`], shrug: p[`${s}Sh`], elbow: p[`${s}El`], fore: p[`${s}Fo`], wrist: p[`${s}Wr`], wristSide: p[`${s}Ws`],
-      hand: HAND_SHAPES[p[`${s}Ha`]] ?? (HAND_SHAPES[0] as number[]),
+      raise: p[`${s}Ar`], shrug: p[`${s}Sh`], fwd: p[`${s}Sf`], elbow: p[`${s}El`], fore: p[`${s}Fo`], wrist: p[`${s}Wr`], wristSide: p[`${s}Ws`],
+      hand: FINGER_KEYS.map((_, i) => fingerCurl(p, s, i)),
     });
     const leg = (s: Side) => ({
       q: limbQuat(s, p[`${s}Ld`], p[`${s}Lr`], p[`${s}Lt`]),
-      knee: p[`${s}Kn`], ankle: p[`${s}An`], foot: p[`${s}Fs`], pos: new Vector3(), rot: new Quaternion(),
+      knee: p[`${s}Kn`], ankle: p[`${s}An`], foot: p[`${s}Fs`], footTurn: p[`${s}Ft`], toe: p[`${s}To`], pos: new Vector3(), rot: new Quaternion(),
     });
     const f: Blend = {
       x: p.x / 100, z: p.z / 100, turn: p.turn, jump: p.jump / 100, y: this.standHeight(),
-      hips: torsoQuat(p.hipP, p.hipS, p.hipT),
+      hips: torsoQuat(p.tipP, p.tipS, 0).multiply(torsoQuat(p.hipP, p.hipS, p.hipT)),
       spine: torsoQuat(p.spP, p.spS, p.spT),
       chest: torsoQuat(p.chP, p.chS, p.chT),
+      neck: torsoQuat(p.nkP, p.nkS, p.nkT),
       head: torsoQuat(p.hdP, p.hdS, p.hdT),
       arm: { L: arm("L"), R: arm("R") },
       leg: { L: leg("L"), R: leg("R") },
@@ -205,13 +221,15 @@ export class Rig {
     this.b("spine").quaternion.copy(f.spine);
     this.b("chest").quaternion.copy(f.chest);
     const id = new Quaternion();
-    this.b("neck").quaternion.copy(id).slerp(f.head, 0.42);
-    this.b("head").quaternion.copy(this.b("neck").quaternion).invert().multiply(f.head);
+    // The neck does some of the turning for the head, on top of its own pose.
+    const share = id.clone().slerp(f.head, 0.42);
+    this.b("neck").quaternion.copy(f.neck).multiply(share);
+    this.b("head").quaternion.copy(share).invert().multiply(f.head);
     for (const s of SIDES) {
       const k = sgn(s);
       const a = f.arm[s];
       const lift = a.shrug + Math.max(0, a.raise - 55) * 0.24;
-      const clav = this.b(`clav${s}`).quaternion.setFromAxisAngle(Z, k * lift * D2R);
+      const clav = this.b(`clav${s}`).quaternion.setFromAxisAngle(Y, -k * a.fwd * D2R).multiply(new Quaternion().setFromAxisAngle(Z, k * lift * D2R));
       this.b(`arm${s}`).quaternion.copy(clav).invert().multiply(a.q);
       this.b(`fore${s}`).quaternion.setFromAxisAngle(X, -a.elbow * D2R).multiply(new Quaternion().setFromAxisAngle(Y, k * a.fore * D2R));
       this.b(`hand${s}`).quaternion.setFromEuler(new Euler(a.wristSide * D2R, 0, -k * a.wrist * D2R));
@@ -219,8 +237,9 @@ export class Rig {
       const l = f.leg[s];
       this.b(`thigh${s}`).quaternion.copy(l.q);
       this.b(`shin${s}`).quaternion.setFromAxisAngle(X, l.knee * D2R);
-      this.b(`foot${s}`).quaternion.setFromEuler(new Euler(l.ankle * D2R, 0, k * l.foot * D2R));
-      this.b(`toe${s}`).quaternion.identity();
+      this.b(`foot${s}`).quaternion.setFromEuler(new Euler(l.ankle * D2R, k * l.footTurn * D2R, k * l.foot * D2R));
+      this.toes[s] = l.toe;
+      this.b(`toe${s}`).quaternion.setFromAxisAngle(X, -l.toe * D2R);
     }
     this.root.updateMatrixWorld(true);
   }
@@ -252,6 +271,12 @@ export class Rig {
     }
     point("hips", 0, -0.02, -0.03, 0.1);
     point("head", 0, 0.13, 0, 0.13);
+    point("spine", 0, 0.02, 0, 0.1);
+    point("chest", 0, 0.08, 0, 0.11);
+    for (const s of SIDES) {
+      point(`arm${s}`, 0, 0, 0, 0.05);
+      point(`shin${s}`, 0, -0.2, -0.01, 0.045);
+    }
     return low;
   }
 
@@ -287,7 +312,7 @@ export class Rig {
       const ball = tmpV.set(0, -this.body.ankle, 0.1).applyMatrix4(m).y;
       const pitch = Math.asin(MathUtils.clamp((heel - ball) / 0.15, -1, 1));
       const near = MathUtils.clamp(1 - ball / 0.06, 0, 1);
-      this.b(`toe${s}`).quaternion.setFromAxisAngle(X, -Math.max(0, pitch) * near * 0.9);
+      this.b(`toe${s}`).quaternion.setFromAxisAngle(X, -Math.max(0, pitch) * near * 0.9 - this.toes[s] * D2R);
     }
     this.root.updateMatrixWorld(true);
   }
@@ -301,7 +326,7 @@ export class Rig {
     set(`${s}Ld`, a.dir); set(`${s}Lr`, a.raise); set(`${s}Lt`, a.twist);
     set(`${s}Kn`, 2 * Math.atan2(this.b(`shin${s}`).quaternion.x, this.b(`shin${s}`).quaternion.w) * R2D);
     const e = new Euler().setFromQuaternion(this.b(`foot${s}`).quaternion, "XYZ");
-    set(`${s}An`, e.x * R2D); set(`${s}Fs`, e.z * R2D * sgn(s));
+    set(`${s}An`, e.x * R2D); set(`${s}Ft`, e.y * R2D * sgn(s)); set(`${s}Fs`, e.z * R2D * sgn(s));
     return out;
   }
 
@@ -361,6 +386,7 @@ export class Rig {
     const from = this.world(bone);
     const turn = new Quaternion().setFromUnitVectors(this.world(next).sub(from).normalize(), target.clone().sub(from).normalize());
     const q = (this.b(bone).parent as Object3D).getWorldQuaternion(new Quaternion()).invert().multiply(turn).multiply(this.worldQ(bone));
+    if (bone === "hips") q.premultiply(torsoQuat(p.tipP, p.tipS, 0).invert());
     const a = torsoAngles(q);
     const k = bone === "hips" ? "hip" : bone === "spine" ? "sp" : "ch";
     return { ...p, [`${k}P`]: clampKey(`${k}P`, a.p), [`${k}S`]: clampKey(`${k}S`, a.s) };
