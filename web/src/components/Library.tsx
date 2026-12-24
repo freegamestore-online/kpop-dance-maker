@@ -56,14 +56,12 @@ export function Library({ studio, dancer, look, shelf, onShelf, last, note, onMo
     <div ref={box} className="flex flex-col gap-3">
       <div className="sticky top-0 z-10 -mx-1 flex flex-col gap-1.5 bg-panel px-1 pb-1.5 short:flex-row short:flex-wrap short:items-center">
         <div className="flex short:min-w-0 short:flex-1"><Segmented label="What to look through" options={SHELVES} value={shelf} onChange={(s) => { onShelf(s); setGroup("All"); top(); }} /></div>
-        {shelf !== "dances" && (
-          <div role="group" aria-label="Show" className="no-bar flex gap-1.5 overflow-x-auto short:order-2 short:w-full">
-            {["All", ...names].map((g) => {
-              const on = g === "All" ? shown.length > 1 : shown.length === 1 && shown[0] === g;
-              return <button key={g} type="button" aria-pressed={on} onClick={() => { setGroup(g); top(); }} className={`h-9 shrink-0 cursor-pointer rounded-full px-3 text-xs font-bold ${on ? "bg-accent text-onaccent" : "bg-soft text-ink"}`}>{g}</button>;
-            })}
-          </div>
-        )}
+        <div role="group" aria-label="Show" className="no-bar flex gap-1.5 overflow-x-auto short:order-2 short:w-full">
+          {["All", ...names].map((g) => {
+            const on = g === "All" ? shown.length > 1 : shown.length === 1 && shown[0] === g;
+            return <button key={g} type="button" aria-pressed={on} onClick={() => { setGroup(g); top(); }} className={`h-9 shrink-0 cursor-pointer rounded-full px-3 text-xs font-bold ${on ? "bg-accent text-onaccent" : "bg-soft text-ink"}`}>{g}</button>;
+          })}
+        </div>
         <div className="flex min-h-9 items-center gap-2 short:contents">
           <p role="status" className={`min-w-0 flex-1 text-xs font-bold short:order-3 short:basis-full ${note ? "text-accent-ink" : "text-muted short:hidden"}`}>{note ?? HELP[shelf]}</p>
           {onDone && <div className="short:order-1"><GameButton size="sm" onClick={onDone}>Done</GameButton></div>}

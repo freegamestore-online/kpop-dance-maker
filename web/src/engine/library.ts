@@ -3,10 +3,12 @@ import type { Look } from "../lib/looks";
 import { mirrorPose, type Pose } from "../lib/pose";
 import { presetPose } from "./presets";
 import type { BodyType } from "./rig";
+import { STEP_DANCES, STEP_SEQUENCES } from "./dances";
+import { both, flip, join, twice } from "./steps";
 
 /**
  * Sequences and whole dances, written as steps separated by " / ". One step is a
- * move's name, its beats and how it arrives: s smooth, p snap, b bounce.
+ * move's name, its beats and how it arrives: s smooth, p snap, b bounce, h a hard stop.
  * "<" in front swaps left and right, and "@-80" shifts the spot by centimetres.
  */
 export interface Routine {
@@ -19,11 +21,11 @@ export interface Routine {
   steps: string;
 }
 
-const STEP = /^(<)?(.+?) (0\.5|1|2|4)([spb])(?:@(-?\d+))?$/;
-const STYLE: Record<string, MoveStyle> = { s: "smooth", p: "snap", b: "bounce" };
+const STEP = /^(<)?(.+?) (0\.5|1|2|4)([spbh])(?:@(-?\d+))?$/;
+const STYLE: Record<string, MoveStyle> = { s: "smooth", p: "snap", b: "bounce", h: "hard" };
 
 export function readSteps(type: BodyType, steps: string): Move[] {
-  return steps.split(" / ").map((raw) => {
+  const moves = steps.split(" / ").map((raw) => {
     const m = STEP.exec(raw.trim());
     if (!m) throw new Error(`Cannot read the step "${raw}"`);
     const base = presetPose(type, m[2] as string);
@@ -31,16 +33,13 @@ export function readSteps(type: BodyType, steps: string): Move[] {
     pose.x += Number(m[5] ?? 0);
     return makeMove(pose, Number(m[3]), STYLE[m[4] as string]);
   });
+  // A whole turn needs its two counts on the way round, not after it.
+  moves.forEach((m, i) => {
+    const before = moves[i - 1];
+    if (before && before.beats < m.beats && Math.abs(m.pose.turn - (before.pose.turn % 360)) >= 300) [before.beats, m.beats] = [m.beats, before.beats];
+  });
+  return moves;
 }
-
-/** The other way round: every step with left and right swapped. */
-const flip = (steps: string) => steps.split(" / ").map((s) => {
-  const f = s.startsWith("<") ? s.slice(1) : `<${s}`;
-  return f.replace(/@(-?\d+)$/, (_, n: string) => `@${-Number(n)}`);
-}).join(" / ");
-const both = (steps: string) => `${steps} / ${flip(steps)}`;
-const twice = (steps: string) => `${steps} / ${steps}`;
-const join = (...parts: string[]) => parts.join(" / ");
 
 // ---- Building blocks, each a whole number of counts ----
 const S = {
@@ -87,7 +86,7 @@ const S = {
   robotLean: "Robot lean 1p / Robot swing 0.5s / <Robot swing 0.5s / Robot swing 0.5s / <Robot swing 0.5s / Robot arms 1p",
 };
 
-export const SEQUENCES: Routine[] = [
+const MY_SEQUENCES: Routine[] = [
   { name: "Heart to heart", note: "Four hearts in a row", group: "K-pop", bpm: 116, track: 0, crew: 1, steps: S.hearts },
   { name: "Cute combo", note: "Flower face, paws and a kiss", group: "K-pop", bpm: 116, track: 0, crew: 1, steps: S.cute },
   { name: "Body roll", note: "From the head down to the hips", group: "K-pop", bpm: 100, track: 1, crew: 1, steps: S.roll },
@@ -100,21 +99,14 @@ export const SEQUENCES: Routine[] = [
   { name: "Jump and jump", note: "Two big jumps", group: "K-pop", bpm: 120, track: 0, crew: 1, steps: S.jump },
   { name: "Spin and pose", note: "An ending for any dance", group: "K-pop", bpm: 116, track: 0, crew: 1, steps: S.spinPose },
 
-  { name: "Disco point", note: "Finger to the sky, finger to the floor", group: "Disco and 60s", bpm: 120, track: 2, crew: 1, steps: both(S.point) },
-  { name: "Roll and clap", note: "Rolling fists, then a clap", group: "Disco and 60s", bpm: 120, track: 2, crew: 1, steps: both(S.rollClap) },
   { name: "Grapevine", note: "Three steps and a clap, both ways", group: "Disco and 60s", bpm: 120, track: 2, crew: 1, steps: S.vine },
   { name: "Elbow pulls", note: "Pull, pull, arms up", group: "Disco and 60s", bpm: 120, track: 2, crew: 1, steps: S.pull },
   { name: "Twist down and up", note: "Swivel lower, then back up", group: "Disco and 60s", bpm: 152, track: 7, crew: 1, steps: S.twistLow },
   { name: "Go-go party", note: "The swim and the monkey", group: "Disco and 60s", bpm: 152, track: 7, crew: 1, steps: join(S.swim, S.monkey) },
 
-  { name: "Charleston basic", note: "Kick front, step back, tap back, step", group: "Swing and show", bpm: 128, track: 4, crew: 1, steps: twice(S.charleston) },
   { name: "Bee's knees", note: "Hands cross over the knees", group: "Swing and show", bpm: 116, track: 4, crew: 1, steps: twice(S.knees) },
   { name: "High kicks", note: "Knee, down, kick, down", group: "Swing and show", bpm: 150, track: 8, crew: 1, steps: both(S.cancan) },
 
-  { name: "Waltz box", note: "Six steps in a square, three to the bar", group: "Ballroom and Latin", bpm: 96, track: 5, crew: 1, steps: twice(S.box) },
-  { name: "Waltz sway and turn", note: "Sway each way, turn and bow", group: "Ballroom and Latin", bpm: 96, track: 5, crew: 1, steps: join(S.sway, S.waltzTurn) },
-  { name: "Cha-cha basic", note: "Rock, back, cha-cha-cha", group: "Ballroom and Latin", bpm: 112, track: 6, crew: 1, steps: S.cha },
-  { name: "New Yorker", note: "Open out to each side", group: "Ballroom and Latin", bpm: 112, track: 6, crew: 1, steps: both(S.newYorker) },
 
   { name: "Running man", note: "Knee up, slide back", group: "Hip-hop and robot", bpm: 104, track: 9, crew: 1, steps: twice(S.running) },
   { name: "Cabbage patch", note: "Stir the pot, both ways", group: "Hip-hop and robot", bpm: 104, track: 9, crew: 1, steps: S.cabbage },
@@ -123,37 +115,21 @@ export const SEQUENCES: Routine[] = [
   { name: "Robot", note: "Hard stops and swinging arms", group: "Hip-hop and robot", bpm: 110, track: 9, crew: 1, steps: join(S.robot, S.robotLean) },
 ];
 
-export const DANCES: Routine[] = [
+const MY_DANCES: Routine[] = [
   {
-    name: "The Charleston", note: "1920s jazz clubs", group: "Famous dances", bpm: 128, track: 4, crew: 3,
-    steps: join(twice(S.charleston), S.toes, S.toes, flip(twice(S.charleston)), S.knees, S.knees, "Jazz hands 1p / Spin 2s / Jazz hands 1p", S.charleston, "Clap 1p / Jazz hands 1p / Final pose 2p"),
-  },
-  {
-    name: "The Waltz", note: "Ballroom, three beats to the bar", group: "Famous dances", bpm: 96, track: 5, crew: 1,
-    steps: join("Bow to partner 2s / Ballroom hold 1s", twice(S.box), S.sway, S.waltzTurn, S.box, "Waltz sway 2s / Ballroom hold 1s"),
-  },
-  {
-    name: "Disco Fever", note: "1970s dance floor", group: "Famous dances", bpm: 120, track: 2, crew: 5,
-    steps: join(both(S.point), S.vine, both(S.rollClap), S.pull, "Spin 2s / Point up 2p"),
-  },
-  {
-    name: "The Twist", note: "1960s craze", group: "Famous dances", bpm: 152, track: 7, crew: 3,
+    name: "The Twist", note: "1960s craze", group: "Swing and retro", bpm: 152, track: 7, crew: 3,
     steps: join(S.twist, S.twistLow, both(S.twistLeg), S.swim, S.hitch, S.monkey, S.twistLow, "Clap 1p / Clap 1p / Victory 2p"),
   },
   {
-    name: "The Cha-cha", note: "Cuban ballroom, 1950s", group: "Famous dances", bpm: 112, track: 6, crew: 1,
-    steps: join(twice(S.cha), both(S.newYorker), S.cha, "Cha-cha home 1s / Spin 2s / Open out 1p"),
-  },
-  {
-    name: "The Can-can", note: "Paris cabaret, high kicks", group: "Famous dances", bpm: 150, track: 8, crew: 5,
+    name: "The Can-can", note: "Paris cabaret, high kicks", group: "Stage", bpm: 150, track: 8, crew: 5,
     steps: join(both(S.cancan), S.legCircle, S.legCircle, flip(S.legCircle), flip(S.legCircle), both(S.cancan), "Skirt hold 1b / Spin 2s / Star jump 1b / Splits 4p"),
   },
   {
-    name: "Old-school hip-hop", note: "1980s and 90s party steps", group: "Famous dances", bpm: 104, track: 9, crew: 3,
+    name: "Old-school hip-hop", note: "1980s and 90s party steps", group: "Street and club", bpm: 104, track: 9, crew: 3,
     steps: join(twice(S.running), S.cabbage, twice(S.rabbit), S.moonwalk, "B-boy stance 1p@-78 / Low bounce 1b / Shoulders 1p / <Shoulders 1p / B-boy stance 1p"),
   },
   {
-    name: "The Robot", note: "Street dance classic, 1970s", group: "Famous dances", bpm: 110, track: 9, crew: 3,
+    name: "The Robot", note: "Street dance classic, 1970s", group: "Street and club", bpm: 110, track: 9, crew: 3,
     steps: join(S.robot, S.robotLean, flip(S.robot), "Moonwalk 1s@26 / Moonwalk, other foot 1s / Moonwalk 1s@-26 / Robot side 1p@-26", S.robotLean, "Robot lean 2p / Robot arms 2p"),
   },
 
@@ -174,6 +150,10 @@ export const DANCES: Routine[] = [
     steps: "Ready 1s / Hip pop 1p / <Hip pop 1p / Hip pop 0.5p / <Hip pop 0.5p / Point up 1p / Point down 1p / <Point up 1p / <Point down 1p / Arm wave 1s / <Arm wave 1s / Spin 2s / Low bounce 1b / Knee up 1b / Low bounce 1b / <Knee up 1b / Side slide 1s / <Side slide 1s / Star jump 1b / Cool cross 1p / Finger heart 2p / Final pose 2p",
   },
 ];
+
+const inOrder = (list: Routine[], groups: string[]) => groups.flatMap((g) => list.filter((r) => r.group === g));
+export const SEQUENCES = inOrder([...MY_SEQUENCES, ...STEP_SEQUENCES], ["K-pop", "Disco and 60s", "Swing and show", "Ballroom and Latin", "Hip-hop and robot", "World dances"]);
+export const DANCES = inOrder([...MY_DANCES, ...STEP_DANCES], ["K-pop style", "Street and club", "Swing and retro", "Latin", "Ballroom", "Around the world", "Stage"]);
 
 /** A routine as a dance of its own, ready to play or to copy. */
 export function routineDance(r: Routine, type: BodyType, look?: Look): Dance {

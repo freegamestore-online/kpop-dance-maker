@@ -5,9 +5,9 @@ Choreograph your own dance. Choose a female or male dancer, pose every joint, li
 Free on [FreeGameStore](https://freegamestore.online). No ads, no sign-in. Dances are saved on your device.
 
 - Drag 17 joints with a finger or mouse, or use sliders for exact angles
-- 24 ready-made moves to start from
+- 86 ready-made moves, 83 short sequences and 41 whole dances to play, copy and learn from
 - Each move lasts ½, 1, 2 or 4 beats, and arrives smooth, snappy or bouncy
-- Four made-up tracks, 70 to 170 BPM, all generated in the browser
+- 19 made-up tracks, 70 to 170 BPM, all generated in the browser
 - Dance solo or as a crew of 3 or 5
 - Share a dance as a link, or save it as a video
 

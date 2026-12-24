@@ -2,6 +2,8 @@ import { Euler, MathUtils, Quaternion, Vector3 } from "three";
 import { clampKey, type Pose, type PoseKey, REST, roundPose, type Side } from "../lib/pose";
 import { type Group, MORE, type Recipe } from "./moves";
 import { BODY, type BodyType, Rig, sgn } from "./rig";
+import "./dances";
+import { madeSteps } from "./steps";
 
 const RECIPES: Recipe[] = [
   { name: "Ready", group: "Basics", feet: { L: { x: 0.13, out: 12 }, R: { x: 0.13, out: 12 } } },
@@ -139,8 +141,8 @@ function cook(rig: Rig, r: Recipe): Pose {
       rig.root.updateMatrixWorld(true);
       p = rig.readLeg(p, s);
     }
-    p.x = hx * 100;
-    p.z = hz * 100;
+    p.x = hx * 100 * legs;
+    p.z = hz * 100 * legs;
     p.turn = turn;
   }
   for (const s of ["L", "R"] as Side[]) {
@@ -168,17 +170,25 @@ export interface Preset {
   pose: Pose;
 }
 
+const rigs: Partial<Record<BodyType, Rig>> = {};
+const done: Record<BodyType, Map<string, Pose>> = { f: new Map(), m: new Map() };
 const made: Partial<Record<BodyType, Preset[]>> = {};
+let book: Map<string, Recipe> | null = null;
+const all = () => (book ??= new Map([...RECIPES, ...MORE, ...madeSteps()].map((r) => [r.name, r])));
 
-/** The ready-made moves, worked out for this dancer's own proportions. */
+/** Works a pose out for this dancer's own proportions the first time it is needed. */
+function posed(type: BodyType, r: Recipe): Pose {
+  let p = done[type].get(r.name);
+  if (!p) done[type].set(r.name, (p = cook((rigs[type] ??= new Rig(type)), r)));
+  return p;
+}
+
+/** The ready-made moves. Steps that only dances use are in here too, without a group. */
 export function presets(type: BodyType): Preset[] {
-  return (made[type] ??= (() => {
-    const rig = new Rig(type);
-    return [...RECIPES, ...MORE].map((r) => ({ name: r.name, group: r.group, pose: cook(rig, r) }));
-  })());
+  return (made[type] ??= [...all().values()].map((r) => ({ name: r.name, group: r.group, get pose() { return posed(type, r); } })));
 }
 
 export function presetPose(type: BodyType, name: string): Pose {
-  const p = presets(type).find((x) => x.name === name);
-  return { ...(p?.pose ?? REST) };
+  const r = all().get(name);
+  return { ...(r ? posed(type, r) : REST) };
 }
